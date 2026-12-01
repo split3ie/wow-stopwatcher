@@ -65,7 +65,13 @@ public sealed partial class DayViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ToggleLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowDetails))]
     private bool _isExpanded;
+
+    /// <summary>Day view: the details are always shown and cannot be collapsed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDetails))]
+    private bool _alwaysExpanded;
 
     [ObservableProperty]
     private bool _isSelected;
@@ -92,6 +98,8 @@ public sealed partial class DayViewModel : ObservableObject
     private bool _canCombine;
 
     private bool _tipSuppressed;
+
+    public bool ShowDetails => IsExpanded || AlwaysExpanded;
 
     public string CombineLabel => Loc.T(IsCombined ? "stats.combine.labelOn" : "stats.combine.label", ("day", Label));
 
@@ -137,6 +145,11 @@ public sealed partial class DayViewModel : ObservableObject
     [RelayCommand]
     public void Toggle()
     {
+        if (AlwaysExpanded)
+        {
+            return;
+        }
+
         IsExpanded = !IsExpanded;
         if (!IsExpanded)
         {
