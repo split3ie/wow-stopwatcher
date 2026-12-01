@@ -33,4 +33,22 @@ public interface ICompanyRepository
 
     /// <summary>Replaces all placeholders of the company.</summary>
     void SavePlaceholders(string companyId, IReadOnlyList<PlaceholderDefinition> placeholders);
+
+    /// <summary>The company's services ordered by sort order; deleted ones only when <paramref name="includeDeleted"/>.</summary>
+    IReadOnlyList<CompanyService> GetServices(string companyId, bool includeDeleted);
+
+    /// <summary>Adds a service.</summary>
+    void AddService(CompanyService service);
+
+    /// <summary>Changes the name of the service with <paramref name="serviceId"/>.</summary>
+    void RenameService(string serviceId, string name);
+
+    /// <summary>Changes the kind (static text or script) of the service with <paramref name="serviceId"/>.</summary>
+    void SetServiceKind(string serviceId, PlaceholderKind kind);
+
+    /// <summary>Marks the service as deleted; lines that use it keep resolving its name.</summary>
+    void DeleteService(string serviceId);
+
+    /// <summary>Sets the sort order of the company's services to the position of their ids in <paramref name="orderedIds"/>.</summary>
+    void ReorderServices(string companyId, IReadOnlyList<string> orderedIds);
 }

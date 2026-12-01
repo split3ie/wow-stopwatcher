@@ -15,6 +15,9 @@ public sealed record InvoiceLine(DateOnly Date, int Minutes, string Note, IReadO
     /// <summary>True when this time was saved to an external time tracker; such a line is billed even without a note.</summary>
     public bool Logged { get; init; }
 
+    /// <summary>Id of the company service this time is billed under; null when none is chosen (the company's default service name applies).</summary>
+    public string? ServiceId { get; init; }
+
     /// <summary>True when the line bills several stopwatches.</summary>
     public bool IsMerged => Sources.Count > 1;
 

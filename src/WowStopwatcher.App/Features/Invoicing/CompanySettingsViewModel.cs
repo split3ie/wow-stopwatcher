@@ -24,6 +24,7 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
     private readonly Action _deleted;
     private readonly InvoicingSaveDebouncer _saver;
     private bool _loading;
+    private int _serviceResultsVersion;
     private bool _nextNumberEdited;
 
     internal CompanySettingsViewModel(InvoicingDependencies dependencies, Company company, bool amountsHidden, Action saved, Action deleted)
@@ -50,7 +51,21 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
         _fileNamePattern = company.FileNamePattern;
         _askDestination = company.AskDestination;
         _outputFolder = company.OutputFolder ?? string.Empty;
+        DefaultService = new ServiceNameFieldViewModel(
+            dependencies.Service,
+            company.Id,
+            Loc.T("invoicing.settings.defaultService"),
+            company.DefaultServiceName ?? string.Empty,
+            company.DefaultServiceKind,
+            isReadOnly: false,
+            ServiceEdited);
+        foreach (var service in dependencies.Companies.GetServices(company.Id, includeDeleted: false))
+        {
+            Services.Add(new ServiceRowViewModel(this, dependencies.Service, company.Id, service));
+        }
+
         _loading = false;
+        RefreshServiceResults();
 
         LoadSwatches();
         LoadChips();
@@ -89,6 +104,14 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
     /// <summary>Today's date in the typed format, or an empty text when the format is invalid.</summary>
     [ObservableProperty]
     private string _dateFormatExample = string.Empty;
+
+    /// <summary>The company's services (not deleted), in order.</summary>
+    public ObservableCollection<ServiceRowViewModel> Services { get; } = [];
+
+    public bool HasServices => Services.Count > 0;
+
+    /// <summary>The service name billed lines without a service count under (static text or a script); empty for none.</summary>
+    public ServiceNameFieldViewModel DefaultService { get; }
 
     public ObservableCollection<InvoicingSwatchViewModel> Swatches { get; } = [];
 
@@ -252,8 +275,23 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
             HasDateFormatError = true;
         }
 
+        // A blank service name is not saved; the row keeps its previous stored name.
+        foreach (var row in Services.Where(r => r.Field.Name != r.LastSavedName && !string.IsNullOrWhiteSpace(r.Field.Name)))
+        {
+            _d.Companies.RenameService(row.Id, row.Field.Name.Trim());
+            row.LastSavedName = row.Field.Name.Trim();
+        }
+
+        foreach (var row in Services.Where(r => r.Field.Kind != r.LastSavedKind))
+        {
+            _d.Companies.SetServiceKind(row.Id, row.Field.Kind);
+            row.LastSavedKind = row.Field.Kind;
+        }
+
         _d.Companies.Update(existing with
         {
+            DefaultServiceName = string.IsNullOrWhiteSpace(DefaultService.Name) ? null : DefaultService.Name.Trim(),
+            DefaultServiceKind = DefaultService.Kind,
             DateFormat = dateFormat,
             DayStartMinutes = dayStart,
             NextInvoiceNumber = nextNumber,
@@ -266,10 +304,62 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
             OutputFolder = string.IsNullOrWhiteSpace(OutputFolder) ? null : OutputFolder.Trim(),
         });
         UpdateFileExample();
+        RefreshServiceResults();
         _saved();
     }
 
     partial void OnNameChanged(string value) => Edited();
+
+    /// <summary>Resolves the stored service names for the sample invoice (off the UI thread) and shows the results under the fields.</summary>
+    internal void RefreshServiceResults() => _ = RefreshServiceResultsAsync();
+
+    private async Task RefreshServiceResultsAsync()
+    {
+        var version = ++_serviceResultsVersion;
+        var hours = _d.Service.GetDefaultSampleHours(_companyId);
+        try
+        {
+            var names = await Task.Run(() => _d.Service.ResolveServiceNamesForSample(_companyId, hours));
+            if (version != _serviceResultsVersion)
+            {
+                return;
+            }
+
+            foreach (var row in Services)
+            {
+                row.Field.ShowResult(names.ByService.GetValueOrDefault(row.Id));
+            }
+
+            DefaultService.ShowResult(names.Default);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            // The company was deleted: leave the results as they were.
+        }
+    }
+
+    internal void ServiceEdited() => Edited();
+
+    [RelayCommand]
+    private void AddService()
+    {
+        _saver.Flush();
+        var order = _d.Companies.GetServices(_companyId, includeDeleted: true).Select(s => s.SortOrder).DefaultIfEmpty(-1).Max() + 1;
+        var service = new CompanyService(CompanyService.NewId(), _companyId, Loc.T("invoicing.settings.services.newName"), order);
+        _d.Companies.AddService(service);
+        Services.Add(new ServiceRowViewModel(this, _d.Service, _companyId, service));
+        OnPropertyChanged(nameof(HasServices));
+        _saved();
+    }
+
+    internal void DeleteService(ServiceRowViewModel row)
+    {
+        _saver.Flush();
+        _d.Companies.DeleteService(row.Id);
+        Services.Remove(row);
+        OnPropertyChanged(nameof(HasServices));
+        _saved();
+    }
 
     partial void OnDayStartInputChanged(string value) => Edited();
 

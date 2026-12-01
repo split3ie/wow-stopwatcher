@@ -496,6 +496,34 @@ public sealed class InvoiceDetailsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void A_paid_invoice_is_read_only_shows_the_paid_date_and_can_go_back_to_sent()
+    {
+        MarkSent();
+        _settings.HideAmounts = false;
+        var vm = Create();
+
+        vm.MarkPaidCommand.Execute(null);
+
+        Assert.True(vm.IsPaid);
+        Assert.False(vm.IsSent);
+        Assert.True(vm.IsFrozen);
+        Assert.False(vm.IsEditable);
+        Assert.Equal("Paid", vm.StatusText);
+        Assert.Contains("Sent on 15 November 2026, paid on 15 November 2026", vm.PaidText);
+        Assert.All(vm.Days.SelectMany(d => d.Lines), l => Assert.True(l.IsReadOnly));
+
+        vm.MarkPendingCommand.Execute(null);
+        Assert.Equal(InvoiceStatus.Paid, _invoices.Get(CompanyId, November)!.Status);
+
+        vm.MarkUnpaidCommand.Execute(null);
+
+        Assert.False(vm.IsPaid);
+        Assert.True(vm.IsSent);
+        Assert.Equal("Sent", vm.StatusText);
+        Assert.Equal(InvoiceStatus.Sent, _invoices.Get(CompanyId, November)!.Status);
+    }
+
+    [Fact]
     public void A_sent_invoice_keeps_its_frozen_rate_and_currency()
     {
         MarkSent();

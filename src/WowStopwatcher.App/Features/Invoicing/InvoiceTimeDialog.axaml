@@ -230,12 +230,21 @@
         <!-- Messages -->
         <Border Margin="22,14,22,0"
                 Padding="12,10"
-                IsVisible="{Binding IsSent}"
+                IsVisible="{Binding IsSentNotPaid}"
                 Background="{DynamicResource ReachedBgBrush}"
                 CornerRadius="{DynamicResource RadiusControl}">
           <TextBlock FontSize="13" TextWrapping="Wrap"
                      Foreground="{DynamicResource ReachedTextBrush}"
                      Text="{loc:T invoiceTime.sentNote}" />
+        </Border>
+        <Border Margin="22,14,22,0"
+                Padding="12,10"
+                IsVisible="{Binding IsPaid}"
+                Background="{DynamicResource ReachedBgBrush}"
+                CornerRadius="{DynamicResource RadiusControl}">
+          <TextBlock FontSize="13" TextWrapping="Wrap"
+                     Foreground="{DynamicResource ReachedTextBrush}"
+                     Text="{Binding PaidNoteText}" />
         </Border>
         <TextBlock Margin="22,14,22,0"
                    FontSize="13"

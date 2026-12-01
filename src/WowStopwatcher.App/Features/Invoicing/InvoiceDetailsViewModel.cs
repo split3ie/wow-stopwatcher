@@ -20,6 +20,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(600);
 
     private readonly InvoicingService _service;
+    private readonly ICompanyRepository _companies;
     private readonly IInvoicingSettings _settings;
     private readonly IDialogService _dialog;
     private readonly TimeProvider _time;
@@ -27,6 +28,10 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     private readonly InvoicePeriod _period;
     private readonly Action _close;
     private readonly InvoicingSaveDebouncer _saver;
+    private readonly InvoicingSaveDebouncer _namesSaver;
+    private readonly HashSet<string> _pendingServiceIds = [];
+    private bool _pendingDefault;
+    private ServiceNames? _serviceNames;
     private readonly Dictionary<(DateOnly Date, int Index), string> _pendingNotes = [];
     private readonly Dictionary<string, string> _colors;
     private InvoiceSummary _summary = new(0, 0, 0, 0, null, 0m, 0m, string.Empty);
@@ -48,6 +53,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         Action close)
     {
         _service = service;
+        _companies = companies;
         _settings = settings;
         _dialog = dialog;
         _time = time;
@@ -55,6 +61,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         _period = period;
         _close = close;
         _saver = new InvoicingSaveDebouncer(SaveNotes, dispatcher, SaveDelay);
+        _namesSaver = new InvoicingSaveDebouncer(SaveServiceNames, dispatcher, SaveDelay);
         _colors = stopwatches.GetAll(includeDeleted: true).ToDictionary(s => s.Id, s => s.Color);
 
         var company = companies.Get(companyId) ?? throw new InvalidOperationException($"Company {companyId} does not exist.");
@@ -65,6 +72,8 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             .ToList();
         _amountsHidden = settings.HideAmounts;
         settings.HideAmountsChanged += OnHideAmountsChanged;
+        MonthDefault = new ServiceNameFieldViewModel(
+            service, companyId, Loc.T("invoicing.details.services.default"), string.Empty, PlaceholderKind.Static, isReadOnly: false, MonthDefaultEdited);
         Reload(rebuild: true);
         if (_summary.ReportedMinutes is { } reported)
         {
@@ -76,15 +85,118 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
 
     public string Title { get; }
 
+    /// <summary>The services this month's lines use, with names editable for this month only.</summary>
+    public ObservableCollection<MonthServiceNameViewModel> MonthServices { get; } = [];
+
+    public bool HasMonthServices => MonthServices.Count > 0;
+
+    /// <summary>This month's default service name (static text or a script).</summary>
+    public ServiceNameFieldViewModel MonthDefault { get; }
+
+    private void MonthDefaultEdited()
+    {
+        if (_loading || _disposed)
+        {
+            return;
+        }
+
+        _pendingDefault = true;
+        _namesSaver.Schedule();
+    }
+
+    private void MonthServiceNameEdited(MonthServiceNameViewModel row)
+    {
+        if (_loading || _disposed)
+        {
+            return;
+        }
+
+        _pendingServiceIds.Add(row.Id);
+        _namesSaver.Schedule();
+    }
+
+    // Names are saved into this month's copy only; the service refuses a sent month and blank names (the previous name stays).
+    private void SaveServiceNames()
+    {
+        if (_pendingServiceIds.Count == 0 && !_pendingDefault)
+        {
+            return;
+        }
+
+        var ids = _pendingServiceIds.ToList();
+        var saveDefault = _pendingDefault;
+        _pendingServiceIds.Clear();
+        _pendingDefault = false;
+        foreach (var id in ids)
+        {
+            if (MonthServices.FirstOrDefault(x => x.Id == id) is { } row)
+            {
+                _service.RenameMonthService(_companyId, _period, id, row.Field.Name, row.Field.Kind);
+            }
+        }
+
+        if (saveDefault)
+        {
+            _service.SetMonthDefaultServiceName(_companyId, _period, MonthDefault.Name, MonthDefault.Kind);
+        }
+
+        // Rebuild so the dropdown labels and the status (changed since generation) follow the new names.
+        Reload(rebuild: true);
+    }
+
+    private void RefreshMonthServices(
+        IReadOnlyList<InvoiceDay> days,
+        IReadOnlyList<CompanyService> services,
+        string? defaultServiceName,
+        PlaceholderKind defaultServiceKind,
+        ServiceNames names)
+    {
+        // A sent month's names are locked.
+        MonthDefault.IsReadOnly = IsFrozen;
+        if (!_pendingDefault)
+        {
+            MonthDefault.Name = defaultServiceName ?? string.Empty;
+            MonthDefault.Kind = defaultServiceKind;
+        }
+
+        MonthDefault.ShowResult(names.Default);
+
+        var used = days.SelectMany(d => d.Lines).Select(l => l.ServiceId).Where(id => id is not null).ToHashSet();
+        var relevant = services.Where(x => used.Contains(x.Id)).OrderBy(x => x.SortOrder).ToList();
+        if (!relevant.Select(x => x.Id).SequenceEqual(MonthServices.Select(x => x.Id)))
+        {
+            MonthServices.Clear();
+            foreach (var service in relevant)
+            {
+                MonthServices.Add(new MonthServiceNameViewModel(_service, _companyId, service, IsFrozen, MonthServiceNameEdited));
+            }
+
+            OnPropertyChanged(nameof(HasMonthServices));
+        }
+
+        foreach (var row in MonthServices)
+        {
+            row.Field.IsReadOnly = IsFrozen;
+            row.Field.ShowResult(names.ByService.GetValueOrDefault(row.Id));
+        }
+    }
+
     public IBrush CompanyBrush { get; }
 
     public ObservableCollection<InvoiceDetailsDayViewModel> Days { get; } = [];
 
-    public bool IsEditable => !IsSent;
+    public bool IsEditable => !IsFrozen;
 
+    /// <summary>Sent or paid: nothing can change.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable), nameof(SentText), nameof(ShowReportedClear), nameof(CanSaveReported))]
+    private bool _isFrozen;
+
+    [ObservableProperty]
     private bool _isSent;
+
+    [ObservableProperty]
+    private bool _isPaid;
 
     [ObservableProperty]
     private string _statusText = string.Empty;
@@ -95,7 +207,12 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private string _sentDateText = string.Empty;
 
+    [ObservableProperty]
+    private string _paidDateText = string.Empty;
+
     public string SentText => Loc.T("invoicing.details.sentBanner", ("date", SentDateText));
+
+    public string PaidText => Loc.T("invoicing.details.paidBanner", ("sent", SentDateText), ("paid", PaidDateText));
 
     [ObservableProperty]
     private string _trackedText = string.Empty;
@@ -197,7 +314,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             return;
         }
 
-        ErrorText = Loc.T(IsSent ? "invoicing.details.error.sent" : "invoicing.details.error.failed");
+        ErrorText = Loc.T(IsFrozen ? "invoicing.details.error.sent" : "invoicing.details.error.failed");
         Reload(rebuild: true);
     }
 
@@ -283,6 +400,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         _disposed = true;
         _settings.HideAmountsChanged -= OnHideAmountsChanged;
         _saver.Flush();
+        _namesSaver.Flush();
     }
 
     /// <summary>Saves a note that is waiting for the delay to pass (called when a note box loses focus).</summary>
@@ -292,6 +410,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     private void Back()
     {
         _saver.Flush();
+        _namesSaver.Flush();
         _close();
     }
 
@@ -306,6 +425,21 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             ClearSelection();
             ErrorText = string.Empty;
             Reload(rebuild: true);
+        }
+    }
+
+    [RelayCommand]
+    private void MarkPaid() => ChangePaid(_service.MarkPaid(_companyId, _period));
+
+    [RelayCommand]
+    private void MarkUnpaid() => ChangePaid(_service.MarkUnpaid(_companyId, _period));
+
+    private void ChangePaid(bool changed)
+    {
+        if (changed)
+        {
+            ErrorText = string.Empty;
+            Reload(rebuild: false);
         }
     }
 
@@ -509,6 +643,29 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         Reload(rebuild: result != EditDayResult.Saved);
     }
 
+    internal void ServiceEdited(InvoiceDetailsLineViewModel line)
+    {
+        if (_loading || !IsEditable)
+        {
+            return;
+        }
+
+        _saver.Flush();
+        var serviceId = line.SelectedService?.Id;
+        EditDayResult result;
+        try
+        {
+            result = _service.EditDay(_companyId, _period, line.Date, lines => InvoiceLineEditor.SetService(lines, line.Index, serviceId));
+        }
+        catch (ArgumentException)
+        {
+            result = EditDayResult.Unchanged;
+        }
+
+        Report(result);
+        Reload(rebuild: result != EditDayResult.Saved);
+    }
+
     internal void SelectionChanged()
     {
         if (_loading)
@@ -694,15 +851,23 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         try
         {
             var invoice = _service.GetInvoice(_companyId, _period);
+            IsFrozen = invoice?.Status.IsFrozen() == true;
             IsSent = invoice?.Status == InvoiceStatus.Sent;
-            IsPendingStatus = !IsSent && invoice?.FilePath is not null;
-            StatusText = IsSent
-                ? Loc.T("invoicing.status.sent")
-                : Loc.T(IsPendingStatus ? "invoicing.status.pending" : "invoicing.status.draft");
+            IsPaid = invoice?.Status == InvoiceStatus.Paid;
+            IsPendingStatus = !IsFrozen && invoice?.FilePath is not null;
+            StatusText = IsPaid
+                ? Loc.T("invoicing.status.paid")
+                : IsSent
+                    ? Loc.T("invoicing.status.sent")
+                    : Loc.T(IsPendingStatus ? "invoicing.status.pending" : "invoicing.status.draft");
             SentDateText = invoice?.SentUtc is { } sent
-                ? TimeZoneInfo.ConvertTime(sent, _time.LocalTimeZone).ToString("d MMMM yyyy", Loc.Culture)
+                ? InvoicingFormat.LocalDate(sent, _time.LocalTimeZone)
+                : string.Empty;
+            PaidDateText = invoice?.PaidUtc is { } paid
+                ? InvoicingFormat.LocalDate(paid, _time.LocalTimeZone)
                 : string.Empty;
             OnPropertyChanged(nameof(SentText));
+            OnPropertyChanged(nameof(PaidText));
 
             _summary = _service.GetSummary(_companyId, _period);
             var days = _service.GetDays(_companyId, _period);
@@ -732,6 +897,14 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             UnallocatedText = InvoicingFormat.Duration(_summary.UnallocatedMinutes);
             OnPropertyChanged(nameof(AmountText));
             OnPropertyChanged(nameof(AmountLabel));
+
+            var monthCompany = _companies.Get(_companyId);
+            if (monthCompany is not null)
+            {
+                var (monthServices, monthDefault, monthDefaultKind) = _service.GetServiceContext(monthCompany, _period);
+                _serviceNames = _service.ResolveServiceNames(_companyId, _period);
+                RefreshMonthServices(days, monthServices, monthDefault, monthDefaultKind, _serviceNames);
+            }
 
             if (rebuild || !SameShape(days))
             {
@@ -766,6 +939,21 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     private void Rebuild(IReadOnlyList<InvoiceDay> days, IReadOnlyDictionary<DateOnly, InvoiceDayRange> ranges)
     {
         Days.Clear();
+        var company = _companies.Get(_companyId);
+
+        // The dropdown shows the resolved names; a name whose script failed shows its raw text.
+        IReadOnlyList<CompanyService> services;
+        string? defaultServiceName;
+        if (_serviceNames is { } names)
+        {
+            (services, defaultServiceName) = (names.Services, names.DefaultName);
+        }
+        else
+        {
+            services = _companies.GetServices(_companyId, includeDeleted: true);
+            defaultServiceName = company?.DefaultServiceName;
+        }
+
         var today = LocalDays.ToLocalDate(_time.GetUtcNow(), _time.LocalTimeZone);
         foreach (var day in days)
         {
@@ -773,12 +961,24 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             var dayViewModel = new InvoiceDetailsDayViewModel(this, day.Date, label);
             for (var i = 0; i < day.Lines.Count; i++)
             {
-                dayViewModel.Lines.Add(new InvoiceDetailsLineViewModel(this, day.Lines[i], i, label, DotBrush(day.Lines[i]), IsEditable));
+                dayViewModel.Lines.Add(new InvoiceDetailsLineViewModel(this, day.Lines[i], i, label, DotBrush(day.Lines[i]), IsEditable, ServiceOptions(day.Lines[i], services, defaultServiceName)));
             }
 
             dayViewModel.Apply(day, ranges.GetValueOrDefault(day.Date), RunningNames(day), IsEditable);
             Days.Add(dayViewModel);
         }
+    }
+
+    // "Default" first (with the default service name when set), then the live services; a deleted service the line still uses is added.
+    private static IReadOnlyList<ServiceOption> ServiceOptions(InvoiceLine line, IReadOnlyList<CompanyService> services, string? defaultServiceName)
+    {
+        var defaultName = (defaultServiceName ?? string.Empty).Trim();
+        var defaultText = defaultName.Length == 0
+            ? Loc.T("invoicing.details.serviceDefault")
+            : Loc.T("invoicing.details.serviceDefaultNamed", ("name", defaultName));
+        var options = new List<ServiceOption> { new(null, defaultText) };
+        options.AddRange(services.Where(s => !s.IsDeleted || s.Id == line.ServiceId).Select(s => new ServiceOption(s.Id, s.Name)));
+        return options;
     }
 
     private IReadOnlyList<string> RunningNames(InvoiceDay day) =>

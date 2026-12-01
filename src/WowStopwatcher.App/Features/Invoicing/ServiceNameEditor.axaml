@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:WowStopwatcher.App.Localization"
+             xmlns:vm="using:WowStopwatcher.App.Features.Invoicing"
+             x:Class="WowStopwatcher.App.Features.Invoicing.ServiceNameEditor"
+             x:DataType="vm:ServiceNameFieldViewModel">
+  <StackPanel Spacing="2">
+    <Grid ColumnDefinitions="100,*" ColumnSpacing="8">
+      <ComboBox Classes="field"
+                HorizontalAlignment="Stretch"
+                IsEnabled="{Binding IsEditable}"
+                SelectedIndex="{Binding KindIndex, Mode=TwoWay}"
+                AutomationProperties.Name="{loc:T invoicing.placeholders.source}">
+        <ComboBoxItem Content="{loc:T invoicing.placeholders.static}" />
+        <ComboBoxItem Content="{loc:T invoicing.placeholders.script}" />
+      </ComboBox>
+      <Panel Grid.Column="1">
+        <TextBox Classes="field"
+                 Text="{Binding Name}"
+                 IsReadOnly="{Binding IsReadOnly}"
+                 IsVisible="{Binding IsStatic}"
+                 AutomationProperties.Name="{Binding Label}" />
+        <Button Classes="outline"
+                IsVisible="{Binding IsScript}"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Content="{loc:T invoicing.placeholders.editScript}"
+                Click="OnEditScriptClick" />
+      </Panel>
+    </Grid>
+    <TextBlock Classes="mono"
+               Classes.error="{Binding ResultIsError}"
+               FontSize="13"
+               TextWrapping="Wrap"
+               Text="{Binding ResultText}"
+               IsVisible="{Binding HasResult}" />
+  </StackPanel>
+</UserControl>

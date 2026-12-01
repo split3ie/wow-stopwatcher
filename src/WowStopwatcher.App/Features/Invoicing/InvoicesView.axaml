@@ -48,17 +48,26 @@
                     <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                                Text="{Binding ReportedDifferenceText}" IsVisible="{Binding HasReported}" />
                   </StackPanel>
-                  <TextBlock Grid.Column="3" VerticalAlignment="Center" Classes="mono" Text="{Binding AmountText}" />
-                  <Border Grid.Column="4" VerticalAlignment="Center" Classes="pill"
-                          Classes.pending="{Binding IsPending}" Classes.sent="{Binding IsSent}">
-                    <TextBlock Text="{Binding StatusText}" />
-                  </Border>
+                  <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Classes="mono" Text="{Binding AmountText}" />
+                    <TextBlock Classes="mono" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                               Text="{Binding UsdText}" IsVisible="{Binding HasUsd}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="2">
+                    <Border Classes="pill" HorizontalAlignment="Left"
+                            Classes.pending="{Binding IsPending}" Classes.sent="{Binding IsSent}" Classes.paid="{Binding IsPaid}">
+                      <TextBlock Text="{Binding StatusText}" />
+                    </Border>
+                    <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                               Text="{Binding PaidDateText}" IsVisible="{Binding HasPaidDate}" />
+                  </StackPanel>
                   <Button Grid.Column="5" Classes="outline" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button.Flyout>
                       <MenuFlyout Placement="BottomEdgeAlignedRight">
                         <MenuItem Header="{loc:T invoicing.action.openFile}" Command="{Binding OpenFileCommand}" />
                         <MenuItem Header="{Binding GenerateText}" Command="{Binding GenerateCommand}" />
-                        <MenuItem Header="{Binding MarkText}" Command="{Binding ToggleSentCommand}" />
+                        <MenuItem Header="{Binding MarkText}" Command="{Binding ToggleSentCommand}" IsVisible="{Binding !IsPaid}" />
+                        <MenuItem Header="{Binding PaidText}" Command="{Binding TogglePaidCommand}" IsVisible="{Binding IsFrozen}" />
                         <MenuItem Header="{loc:T invoicing.action.setReported}" Command="{Binding SetReportedCommand}" />
                         <MenuItem Header="{loc:T invoicing.action.showInFolder}" Command="{Binding ShowInFolderCommand}" />
                         <Separator />

@@ -99,7 +99,7 @@
         <StackPanel Orientation="Horizontal" Spacing="10">
           <Border Width="12" Height="12" CornerRadius="3" VerticalAlignment="Center" Background="{Binding CompanyBrush}" />
           <TextBlock FontSize="24" FontWeight="Bold" LetterSpacing="-0.48" TextWrapping="Wrap" Text="{Binding Title}" />
-          <Border Classes="pill" VerticalAlignment="Center" Classes.pending="{Binding IsPendingStatus}" Classes.sent="{Binding IsSent}">
+          <Border Classes="pill" VerticalAlignment="Center" Classes.pending="{Binding IsPendingStatus}" Classes.sent="{Binding IsSent}" Classes.paid="{Binding IsPaid}">
             <TextBlock Text="{Binding StatusText}" />
           </Border>
         </StackPanel>
@@ -152,7 +152,7 @@
             </TextBox.KeyBindings>
           </TextBox>
           <TextBlock Classes="mono" VerticalAlignment="Center"
-                     IsVisible="{Binding IsSent}"
+                     IsVisible="{Binding IsFrozen}"
                      Text="{Binding ReportedValueText}" />
           <Button Classes="primary apply" IsVisible="{Binding IsEditable}" IsEnabled="{Binding CanSaveReported}"
                   Command="{Binding SaveReportedCommand}" Content="{loc:T invoicing.details.reported.save}" />
@@ -163,6 +163,29 @@
                      Text="{Binding ReportedDifferenceText}" />
         </StackPanel>
         <TextBlock Classes="hint" Classes.error="{Binding ReportedInvalid}" Text="{Binding ReportedHint}" />
+      </StackPanel>
+    </Border>
+
+    <!-- Service names for this month only -->
+    <Border Classes="card" Padding="14,10">
+      <StackPanel Spacing="6">
+        <TextBlock FontWeight="SemiBold" Text="{loc:T invoicing.details.services.title}" />
+        <TextBlock Classes="hint" Text="{loc:T invoicing.details.services.hint}" />
+        <TextBlock Classes="hint" TextWrapping="Wrap" Text="{loc:T invoicing.details.services.locked}" IsVisible="{Binding IsFrozen}" />
+        <Grid ColumnDefinitions="180,*" ColumnSpacing="10">
+          <TextBlock VerticalAlignment="Center" Text="{loc:T invoicing.details.services.default}" />
+          <vm:ServiceNameEditor Grid.Column="1" DataContext="{Binding MonthDefault}" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding MonthServices}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:MonthServiceNameViewModel">
+              <Grid ColumnDefinitions="180,*" ColumnSpacing="10" Margin="0,4,0,0">
+                <TextBlock VerticalAlignment="Center" Text="{loc:T invoicing.details.services.name}" />
+                <vm:ServiceNameEditor Grid.Column="1" DataContext="{Binding Field}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </Border>
 
@@ -179,13 +202,43 @@
                   Stroke="{DynamicResource SuccessTextBrush}" />
           <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SuccessTextBrush}" Text="{Binding SentText}" />
         </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <Button Classes="outline"
+                  Background="{DynamicResource CardBrush}"
+                  BorderBrush="{DynamicResource SuccessBorderBrush}"
+                  Foreground="{DynamicResource SuccessTextBrush}"
+                  Command="{Binding MarkPaidCommand}"
+                  Content="{loc:T invoicing.action.markPaid}" />
+          <Button Classes="outline"
+                  Background="{DynamicResource CardBrush}"
+                  BorderBrush="{DynamicResource SuccessBorderBrush}"
+                  Foreground="{DynamicResource SuccessTextBrush}"
+                  Command="{Binding MarkPendingCommand}"
+                  Content="{loc:T invoicing.action.markPending}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Paid banner -->
+    <Border IsVisible="{Binding IsPaid}"
+            Padding="16,12"
+            Background="{DynamicResource SuccessBgBrush}"
+            CornerRadius="{DynamicResource RadiusRow}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <c:Icon Width="16" Height="16"
+                  StrokeThickness="2"
+                  Data="{StaticResource InvoicingIconLock}"
+                  Stroke="{DynamicResource SuccessTextBrush}" />
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SuccessTextBrush}" Text="{Binding PaidText}" />
+        </StackPanel>
         <Button Grid.Column="1"
                 Classes="outline"
                 Background="{DynamicResource CardBrush}"
                 BorderBrush="{DynamicResource SuccessBorderBrush}"
                 Foreground="{DynamicResource SuccessTextBrush}"
-                Command="{Binding MarkPendingCommand}"
-                Content="{loc:T invoicing.action.markPending}" />
+                Command="{Binding MarkUnpaidCommand}"
+                Content="{loc:T invoicing.action.markUnpaid}" />
       </Grid>
     </Border>
 
@@ -263,10 +316,11 @@
     <!-- Lines grouped by day -->
     <Border Classes="card" ClipToBounds="True">
       <StackPanel>
-        <Grid ColumnDefinitions="44,180,90,*,32" ColumnSpacing="12" Margin="16,10" >
+        <Grid ColumnDefinitions="44,180,90,*,170,32" ColumnSpacing="12" Margin="16,10" >
           <TextBlock Grid.Column="1" Classes="th" Text="{loc:T invoicing.details.col.stopwatch}" />
           <TextBlock Grid.Column="2" Classes="th" TextAlignment="Right" Text="{loc:T invoicing.details.col.time}" />
           <TextBlock Grid.Column="3" Classes="th" Text="{loc:T invoicing.details.col.note}" />
+          <TextBlock Grid.Column="4" Classes="th" Text="{loc:T invoicing.details.col.service}" />
         </Grid>
 
         <ItemsControl ItemsSource="{Binding Days}">
@@ -306,7 +360,7 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:InvoiceDetailsLineViewModel">
                       <Border Classes="lineRow" Classes.selected="{Binding IsSelected}">
-                        <Grid ColumnDefinitions="44,180,90,*,32" ColumnSpacing="12">
+                        <Grid ColumnDefinitions="44,180,90,*,170,32" ColumnSpacing="12">
                           <CheckBox Margin="4,0,0,0" MinWidth="0"
                                     IsVisible="{Binding IsEditable}"
                                     IsChecked="{Binding IsSelected}"
@@ -332,7 +386,12 @@
                                    IsReadOnly="{Binding IsReadOnly}"
                                    PlaceholderText="{loc:T invoicing.details.unallocatedHint}"
                                    AutomationProperties.Name="{Binding NoteLabel}" />
-                          <CheckBox Grid.Column="4" MinWidth="0" VerticalAlignment="Center"
+                          <ComboBox Grid.Column="4" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                    IsEnabled="{Binding IsEditable}"
+                                    ItemsSource="{Binding ServiceOptions}"
+                                    SelectedItem="{Binding SelectedService, Mode=TwoWay}"
+                                    AutomationProperties.Name="{Binding ServiceLabel}" />
+                          <CheckBox Grid.Column="5" MinWidth="0" VerticalAlignment="Center"
                                     IsEnabled="{Binding IsEditable}"
                                     IsChecked="{Binding Logged}"
                                     ToolTip.Tip="{loc:T invoicing.details.logged}"

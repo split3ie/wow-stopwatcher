@@ -66,7 +66,7 @@ public sealed class PdfConversionTests : IDisposable
         Create(template, [Para(TextRun("Hello {{client}}"))]);
         var builder = new InvoicePdfBuilder(new DocxTemplateFiller(), selector);
 
-        var pdf = await builder.BuildAsync(template, new Dictionary<string, string> { ["client"] = "ACME" }, [], CancellationToken.None);
+        var pdf = await builder.BuildAsync(template, new Dictionary<string, string> { ["client"] = "ACME" }, [], [], CancellationToken.None);
 
         Assert.True(File.Exists(pdf));
         InvoicePdfBuilder.DeleteTemp(pdf);
@@ -82,7 +82,7 @@ public sealed class PdfConversionTests : IDisposable
         var builder = new InvoicePdfBuilder(new DocxTemplateFiller(), failing);
         var before = Directory.GetDirectories(Path.GetTempPath(), "wowstopwatcher-invoice-*").Length;
 
-        await Assert.ThrowsAsync<PdfConversionException>(() => builder.BuildAsync(template, new Dictionary<string, string>(), [], CancellationToken.None));
+        await Assert.ThrowsAsync<PdfConversionException>(() => builder.BuildAsync(template, new Dictionary<string, string>(), [], [], CancellationToken.None));
 
         Assert.Equal(before, Directory.GetDirectories(Path.GetTempPath(), "wowstopwatcher-invoice-*").Length);
     }

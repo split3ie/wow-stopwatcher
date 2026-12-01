@@ -200,6 +200,26 @@ public sealed class InvoiceTimeViewModelTests : IDisposable
         Assert.False(vm.CanAllocate);
         Assert.False(vm.IsFormOpen);
         Assert.Equal("Sent", vm.StatusText);
+        Assert.False(vm.IsPaid);
+        Assert.True(vm.IsSentNotPaid);
+        Assert.Equal(string.Empty, vm.PaidNoteText);
+    }
+
+    [Fact]
+    public void A_paid_invoice_shows_the_paid_status_and_date_note()
+    {
+        var id = _invoices.GetOrCreate(CompanyId, November).Id;
+        _invoices.MarkSent(id, Utc(2026, 11, 15, 12), "{}", []);
+        _invoices.MarkPaid(id, Utc(2026, 11, 15, 12));
+
+        var vm = Create();
+
+        Assert.True(vm.IsSent);
+        Assert.True(vm.IsPaid);
+        Assert.False(vm.IsSentNotPaid);
+        Assert.False(vm.IsEditable);
+        Assert.Equal("Paid", vm.StatusText);
+        Assert.Contains("15 November 2026", vm.PaidNoteText);
     }
 
     [Fact]

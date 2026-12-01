@@ -7,7 +7,7 @@ namespace WowStopwatcher.Data;
 /// <summary>SQLite implementation of <see cref="ICompanyRepository"/>. Times are unix milliseconds (UTC); the rate is invariant-culture text.</summary>
 public sealed class SqliteCompanyRepository(SqliteDatabase database, TimeProvider? time = null) : ICompanyRepository
 {
-    private const string Columns = "id, name, color, sort_order, rate, currency, template_file, template_name, template_sha256, file_name_pattern, ask_destination, output_folder, next_invoice_number, deleted_utc, day_start_minutes, date_format";
+    private const string Columns = "id, name, color, sort_order, rate, currency, template_file, template_name, template_sha256, file_name_pattern, ask_destination, output_folder, next_invoice_number, deleted_utc, day_start_minutes, date_format, default_service_name, default_service_kind";
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -45,8 +45,8 @@ public sealed class SqliteCompanyRepository(SqliteDatabase database, TimeProvide
         using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO companies (id, name, color, sort_order, rate, currency, template_file, template_name, template_sha256,
-                file_name_pattern, ask_destination, output_folder, next_invoice_number, created_utc, deleted_utc, day_start_minutes, date_format)
-            VALUES ($id, $name, $color, $order, $rate, $currency, $tfile, $tname, $tsha, $pattern, $ask, $folder, $next, $created, $deleted, $daystart, $datefmt)
+                file_name_pattern, ask_destination, output_folder, next_invoice_number, created_utc, deleted_utc, day_start_minutes, date_format, default_service_name, default_service_kind)
+            VALUES ($id, $name, $color, $order, $rate, $currency, $tfile, $tname, $tsha, $pattern, $ask, $folder, $next, $created, $deleted, $daystart, $datefmt, $defservice, $defkind)
             """;
         Bind(command, company);
         command.Parameters.AddWithValue("$created", now);
@@ -61,7 +61,7 @@ public sealed class SqliteCompanyRepository(SqliteDatabase database, TimeProvide
         command.CommandText = """
             UPDATE companies SET name = $name, color = $color, sort_order = $order, rate = $rate, currency = $currency,
                 template_file = $tfile, template_name = $tname, template_sha256 = $tsha, file_name_pattern = $pattern,
-                ask_destination = $ask, output_folder = $folder, next_invoice_number = $next, day_start_minutes = $daystart, date_format = $datefmt
+                ask_destination = $ask, output_folder = $folder, next_invoice_number = $next, day_start_minutes = $daystart, date_format = $datefmt, default_service_name = $defservice, default_service_kind = $defkind
             WHERE id = $id
             """;
         Bind(command, company);
@@ -208,6 +208,85 @@ public sealed class SqliteCompanyRepository(SqliteDatabase database, TimeProvide
         transaction.Commit();
     }
 
+    public IReadOnlyList<CompanyService> GetServices(string companyId, bool includeDeleted)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, company_id, name, sort_order, is_deleted, kind FROM company_services WHERE company_id = $c"
+            + (includeDeleted ? "" : " AND is_deleted = 0")
+            + " ORDER BY sort_order, name, id";
+        command.Parameters.AddWithValue("$c", companyId);
+        var result = new List<CompanyService>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new CompanyService(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetInt64(4) != 0, KindFromDb(reader.GetString(5))));
+        }
+
+        return result;
+    }
+
+    public void AddService(CompanyService service)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO company_services (id, company_id, name, sort_order, is_deleted, kind) VALUES ($id, $c, $name, $order, $deleted, $kind)";
+        command.Parameters.AddWithValue("$id", service.Id);
+        command.Parameters.AddWithValue("$c", service.CompanyId);
+        command.Parameters.AddWithValue("$name", service.Name);
+        command.Parameters.AddWithValue("$order", service.SortOrder);
+        command.Parameters.AddWithValue("$deleted", service.IsDeleted ? 1 : 0);
+        command.Parameters.AddWithValue("$kind", KindToDb(service.Kind));
+        command.ExecuteNonQuery();
+    }
+
+    public void RenameService(string serviceId, string name)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE company_services SET name = $name WHERE id = $id";
+        command.Parameters.AddWithValue("$id", serviceId);
+        command.Parameters.AddWithValue("$name", name);
+        command.ExecuteNonQuery();
+    }
+
+    public void SetServiceKind(string serviceId, PlaceholderKind kind)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE company_services SET kind = $kind WHERE id = $id";
+        command.Parameters.AddWithValue("$id", serviceId);
+        command.Parameters.AddWithValue("$kind", KindToDb(kind));
+        command.ExecuteNonQuery();
+    }
+
+    public void DeleteService(string serviceId)
+    {
+        using var connection = database.OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE company_services SET is_deleted = 1 WHERE id = $id";
+        command.Parameters.AddWithValue("$id", serviceId);
+        command.ExecuteNonQuery();
+    }
+
+    public void ReorderServices(string companyId, IReadOnlyList<string> orderedIds)
+    {
+        using var connection = database.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        for (var i = 0; i < orderedIds.Count; i++)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE company_services SET sort_order = $order WHERE id = $id AND company_id = $c";
+            command.Parameters.AddWithValue("$order", i);
+            command.Parameters.AddWithValue("$id", orderedIds[i]);
+            command.Parameters.AddWithValue("$c", companyId);
+            command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
     private static PlaceholderKind KindFromDb(string kind) => kind switch
     {
         "script" => PlaceholderKind.Script,
@@ -239,6 +318,8 @@ public sealed class SqliteCompanyRepository(SqliteDatabase database, TimeProvide
         command.Parameters.AddWithValue("$next", c.NextInvoiceNumber);
         command.Parameters.AddWithValue("$daystart", c.DayStartMinutes);
         command.Parameters.AddWithValue("$datefmt", (object?)c.DateFormat ?? DBNull.Value);
+        command.Parameters.AddWithValue("$defservice", (object?)c.DefaultServiceName ?? DBNull.Value);
+        command.Parameters.AddWithValue("$defkind", KindToDb(c.DefaultServiceKind));
     }
 
     private static Company Read(SqliteDataReader r) => new(
@@ -257,5 +338,7 @@ public sealed class SqliteCompanyRepository(SqliteDatabase database, TimeProvide
         r.GetInt32(12),
         !r.IsDBNull(13),
         r.GetInt32(14),
-        r.IsDBNull(15) ? null : r.GetString(15));
+        r.IsDBNull(15) ? null : r.GetString(15),
+        r.IsDBNull(16) ? null : r.GetString(16),
+        KindFromDb(r.GetString(17)));
 }

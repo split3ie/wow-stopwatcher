@@ -214,4 +214,17 @@ public class StopwatchDayAllocationTests
         Assert.True(edited.Entries[1].Logged);
         Assert.False(a.Allocate(5, "new").Entries[2].Logged);
     }
+
+    [Fact]
+    public void Entry_KeepsItsServiceThroughApplyToAndEdit()
+    {
+        var lines = new List<InvoiceLine> { L(60, "x", A) with { ServiceId = "svc" }, L(10, "", A) };
+
+        var a = StopwatchDayAllocation.From(lines, "a", "Alpha", 70);
+
+        Assert.Equal("svc", a.Entries[0].ServiceId);
+        Assert.Equal(["svc", null], a.ApplyTo(lines, Day).Select(l => l.ServiceId));
+        Assert.Equal("svc", a.Edit(0, 20, "z").Entries[0].ServiceId);
+        Assert.Null(a.Allocate(5, "new").Entries[1].ServiceId);
+    }
 }

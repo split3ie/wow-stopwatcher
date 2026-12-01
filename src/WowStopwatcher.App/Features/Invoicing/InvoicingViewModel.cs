@@ -20,6 +20,7 @@ public sealed partial class InvoicingViewModel : ObservableObject, INavigationAw
     private readonly IPageLock _pageLock;
     private readonly IInvoiceDetailsViewModelFactory _detailsFactory;
     private readonly InvoicingNavigationRequest _request;
+    private readonly IExchangeRateService _rates;
 
     public InvoicingViewModel(
         ICompanyRepository companies,
@@ -63,6 +64,7 @@ public sealed partial class InvoicingViewModel : ObservableObject, INavigationAw
         IPageLock pageLock)
     {
         _pageLock = pageLock;
+        _rates = rates;
         pageLock.Changed += OnLockChanged;
 
         _d = new InvoicingDependencies(companies, stopwatches, service, templates, scanner, converter, picker, clipboard, files, dialog, dispatcher, time);
@@ -150,6 +152,7 @@ public sealed partial class InvoicingViewModel : ObservableObject, INavigationAw
         (CurrentDetails as IDisposable)?.Dispose();
         _settings.HideAmountsChanged -= OnHideAmountsChanged;
         MonthIncome.Cancel();
+        Invoices?.Cancel();
         FlushAndStop();
     }
 
@@ -204,7 +207,8 @@ public sealed partial class InvoicingViewModel : ObservableObject, INavigationAw
         var preview = new PreviewViewModel(_d, companyId, AmountsHidden, () => _ = Placeholders?.RunAsync(), () => _settings.HideAmounts = false);
         Preview = preview;
         Placeholders = new PlaceholdersViewModel(_d, companyId, () => preview.SampleHours, AmountsHidden);
-        Invoices = new InvoicesViewModel(_d, companyId, AmountsHidden, ShowDetails, () => CompanySettings?.RefreshNextNumber());
+        Invoices?.Cancel();
+        Invoices = new InvoicesViewModel(_d, _rates, companyId, AmountsHidden, ShowDetails, () => CompanySettings?.RefreshNextNumber());
         CompanySettings = new CompanySettingsViewModel(_d, company, AmountsHidden, OnCompanySaved, OnCompanyDeleted);
     }
 

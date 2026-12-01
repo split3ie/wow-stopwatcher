@@ -19,6 +19,8 @@ namespace WowStopwatcher.Core.Invoicing;
 /// <param name="DayStartMinutes">Default start of an invoice day, minutes after local midnight (0 to 1439); 0 is plain calendar days.</param>
 /// <param name="IsDeleted">True when the company was deleted.</param>
 /// <param name="DateFormat">A .NET custom date format such as "dd.MM.yyyy" for the date values of the template and file name; null or empty uses the app language's short date.</param>
+/// <param name="DefaultServiceName">The service name that billed lines without a service count under (static text with markers, or a script, see <paramref name="DefaultServiceKind"/>); null or empty for none.</param>
+/// <param name="DefaultServiceKind">Static or script; <see cref="PlaceholderKind.Automatic"/> is not used.</param>
 public sealed record Company(
     string Id,
     string Name,
@@ -35,7 +37,9 @@ public sealed record Company(
     int NextInvoiceNumber,
     bool IsDeleted = false,
     int DayStartMinutes = 0,
-    string? DateFormat = null)
+    string? DateFormat = null,
+    string? DefaultServiceName = null,
+    PlaceholderKind DefaultServiceKind = PlaceholderKind.Static)
 {
     /// <summary>Creates a new unique company id.</summary>
     public static string NewId() => Guid.NewGuid().ToString("N");

@@ -95,14 +95,76 @@
       <Setter Property="Padding" Value="0" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+
+    <!-- Calendar -->
+    <Style Selector="Button.nav.calArrow">
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="FontSize" Value="18" />
+    </Style>
+    <Style Selector="Button.nav.calTitle">
+      <Setter Property="Padding" Value="12,4" />
+    </Style>
+    <Style Selector="Button.nav:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="Button.calDay">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="1" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.calDay /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
+    </Style>
+    <Style Selector="Button.calDay:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+    <Style Selector="Button.calDay.hasData /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentStrongBrush}" />
+    </Style>
+    <Style Selector="Button.calDay.hasData:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LineSoftBrush}" />
+    </Style>
+    <Style Selector="Button.calDay.today /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.calDay.selected /template/ ContentPresenter#PART_ContentPresenter, Button.calDay.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.calDay.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnDarkBrush}" />
+    </Style>
+
+    <!-- Month row of the year view -->
+    <Style Selector="Button.monthRow">
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.monthRow /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}" />
+    </Style>
+    <Style Selector="Button.monthRow:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.monthRow:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource PageBrush}" />
+    </Style>
   </UserControl.Styles>
 
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <Border MaxWidth="1040" Padding="28,28,28,48">
-      <StackPanel Spacing="14">
+
+  <Border MaxWidth="1300" Padding="28,28,28,0">
+    <Grid RowDefinitions="Auto,Auto,*" ColumnDefinitions="260,*" RowSpacing="14" ColumnSpacing="20">
 
         <!-- Title and actions -->
-        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+        <Grid Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
           <StackPanel VerticalAlignment="Bottom">
             <TextBlock Text="{loc:T stats.title}" FontSize="24" FontWeight="Bold" LetterSpacing="-0.48" />
             <TextBlock Classes="muted"
@@ -123,6 +185,7 @@
                     Content="{loc:T stats.clearAll}" />
             <Button Classes="secondary stat"
                     Command="{Binding StartSelectCommand}"
+                    IsVisible="{Binding IsMonthMode}"
                     IsEnabled="{Binding HasDays}"
                     Content="{loc:T stats.select}" />
           </StackPanel>
@@ -148,7 +211,7 @@
         </Grid>
 
         <!-- Legend -->
-        <ItemsControl ItemsSource="{Binding Legend}">
+        <ItemsControl Grid.Row="1" Grid.ColumnSpan="2" ItemsSource="{Binding Legend}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <WrapPanel Orientation="Horizontal" />
@@ -170,22 +233,159 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- Empty state -->
-        <Grid IsVisible="{Binding !HasDays}">
-          <Rectangle RadiusX="12" RadiusY="12"
-                     Fill="{DynamicResource CardBrush}"
-                     Stroke="{DynamicResource LineBrush}"
-                     StrokeThickness="1"
-                     StrokeDashArray="4,3" />
-          <TextBlock Classes="muted"
-                     Margin="40"
-                     HorizontalAlignment="Center"
-                     FontSize="14"
-                     Text="{loc:T stats.empty}" />
-        </Grid>
+        <!-- Calendar -->
+        <Border Grid.Row="2" Classes="card" Padding="14" VerticalAlignment="Top">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Classes="nav calArrow"
+                      Command="{Binding Calendar.PreviousYearCommand}"
+                      Content="‹"
+                      AutomationProperties.Name="{loc:T stats.cal.previousYear}" />
+              <Button Grid.Column="1"
+                      Classes="nav calTitle"
+                      Classes.active="{Binding Calendar.IsYearMode}"
+                      HorizontalAlignment="Center"
+                      Command="{Binding Calendar.SelectYearCommand}"
+                      Content="{Binding Calendar.YearText}" />
+              <Button Grid.Column="2"
+                      Classes="nav calArrow"
+                      Command="{Binding Calendar.NextYearCommand}"
+                      IsEnabled="{Binding Calendar.CanGoNextYear}"
+                      Content="›"
+                      AutomationProperties.Name="{loc:T stats.cal.nextYear}" />
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Classes="nav calArrow"
+                      Command="{Binding Calendar.PreviousMonthCommand}"
+                      Content="‹"
+                      AutomationProperties.Name="{loc:T stats.cal.previousMonth}" />
+              <Button Grid.Column="1"
+                      Classes="nav calTitle"
+                      Classes.active="{Binding Calendar.IsMonthMode}"
+                      HorizontalAlignment="Center"
+                      Command="{Binding Calendar.SelectMonthCommand}"
+                      Content="{Binding Calendar.MonthText}" />
+              <Button Grid.Column="2"
+                      Classes="nav calArrow"
+                      Command="{Binding Calendar.NextMonthCommand}"
+                      IsEnabled="{Binding Calendar.CanGoNextMonth}"
+                      Content="›"
+                      AutomationProperties.Name="{loc:T stats.cal.nextMonth}" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Calendar.Weekdays}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="7" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Classes="muted"
+                             HorizontalAlignment="Center"
+                             FontSize="11"
+                             Text="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding Calendar.Cells}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="7" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:CalendarDayViewModel">
+                  <Button Classes="calDay"
+                          Classes.hasData="{Binding HasData}"
+                          Classes.today="{Binding IsToday}"
+                          Classes.selected="{Binding IsSelected}"
+                          Command="{Binding SelectCommand}"
+                          IsEnabled="{Binding CanSelect}"
+                          Content="{Binding Text}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="2" Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="14" Margin="0,0,0,48">
+
+            <!-- Empty state -->
+            <Grid IsVisible="{Binding HasNoContent}">
+              <Rectangle RadiusX="12" RadiusY="12"
+                         Fill="{DynamicResource CardBrush}"
+                         Stroke="{DynamicResource LineBrush}"
+                         StrokeThickness="1"
+                         StrokeDashArray="4,3" />
+              <TextBlock Classes="muted"
+                         Margin="40"
+                         HorizontalAlignment="Center"
+                         TextWrapping="Wrap"
+                         FontSize="14"
+                         Text="{Binding EmptyText}" />
+            </Grid>
+
+            <!-- Year: one bar per month -->
+            <Border Classes="card" Padding="12,8" IsVisible="{Binding IsYearMode}">
+              <ItemsControl ItemsSource="{Binding YearRows}" IsVisible="{Binding HasContent}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="2" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="local:YearMonthRowViewModel">
+                    <Button Classes="monthRow"
+                            Command="{Binding OpenCommand}"
+                            AutomationProperties.Name="{Binding OpenLabel}">
+                      <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="16">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding Name}" />
+                        <Border Grid.Column="1"
+                                Height="16"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource LineSoftBrush}"
+                                CornerRadius="{DynamicResource RadiusBar}"
+                                ClipToBounds="True">
+                          <ItemsControl ItemsSource="{Binding Segments}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <c:TrackPanel />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.Styles>
+                              <Style Selector="ContentPresenter" x:DataType="local:YearSegmentViewModel">
+                                <Setter Property="(c:TrackPanel.Start)" Value="{Binding Start}" />
+                                <Setter Property="(c:TrackPanel.SpanWidth)" Value="{Binding Width}" />
+                              </Style>
+                            </ItemsControl.Styles>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="local:YearSegmentViewModel">
+                                <Border Background="{Binding Brush}"
+                                        ToolTip.Tip="{Binding TipText}" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </Border>
+                        <TextBlock Grid.Column="2"
+                                   Classes="mono"
+                                   MinWidth="86"
+                                   VerticalAlignment="Center"
+                                   FontSize="13"
+                                   TextAlignment="Right"
+                                   Text="{Binding TotalText}" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
 
         <!-- Days -->
-        <ItemsControl ItemsSource="{Binding Days}">
+        <ItemsControl ItemsSource="{Binding VisibleDays}" IsVisible="{Binding !IsYearMode}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <StackPanel Spacing="14" />
@@ -344,7 +544,7 @@
                   </Grid>
 
                   <!-- Details -->
-                  <Border IsVisible="{Binding IsExpanded}"
+                  <Border IsVisible="{Binding ShowDetails}"
                           Margin="0,12,0,0"
                           Padding="0,14,0,0"
                           BorderBrush="{DynamicResource LineSoftBrush}"
@@ -478,7 +678,8 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-      </StackPanel>
-    </Border>
-  </ScrollViewer>
+          </StackPanel>
+        </ScrollViewer>
+    </Grid>
+  </Border>
 </UserControl>

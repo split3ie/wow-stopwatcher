@@ -24,7 +24,8 @@ public sealed class StopwatchDayAllocation
     /// <param name="Minutes">Minutes of the entry.</param>
     /// <param name="Note">Trimmed note; empty only for an entry that is logged without a note.</param>
     /// <param name="Logged">True when the time was saved to an external time tracker.</param>
-    public sealed record Entry(int Minutes, string Note, bool Logged = false);
+    /// <param name="ServiceId">Id of the chosen company service, or null.</param>
+    public sealed record Entry(int Minutes, string Note, bool Logged = false, string? ServiceId = null);
 
     /// <summary>Stopwatch id.</summary>
     public string StopwatchId { get; }
@@ -66,7 +67,7 @@ public sealed class StopwatchDayAllocation
             {
                 if (InvoiceBilling.IsBilled(line))
                 {
-                    entries.Add(new Entry(line.Minutes, line.Note.Trim(), line.Logged));
+                    entries.Add(new Entry(line.Minutes, line.Note.Trim(), line.Logged, line.ServiceId));
                 }
             }
             else if (line.IsMerged && line.Sources.Any(s => s.StopwatchId == stopwatchId))
@@ -113,7 +114,7 @@ public sealed class StopwatchDayAllocation
     public IReadOnlyList<InvoiceLine> ApplyTo(IReadOnlyList<InvoiceLine> dayLines, DateOnly date)
     {
         InvoiceLineSource[] sources = [new InvoiceLineSource(StopwatchId, StopwatchName)];
-        var replacement = Entries.Select(e => new InvoiceLine(date, e.Minutes, e.Note, sources) { Logged = e.Logged }).ToList();
+        var replacement = Entries.Select(e => new InvoiceLine(date, e.Minutes, e.Note, sources) { Logged = e.Logged, ServiceId = e.ServiceId }).ToList();
         if (Unallocated > 0)
         {
             replacement.Add(new InvoiceLine(date, Unallocated, string.Empty, sources));

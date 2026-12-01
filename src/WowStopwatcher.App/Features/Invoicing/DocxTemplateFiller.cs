@@ -6,7 +6,7 @@ using WowStopwatcher.Core.Invoicing;
 
 namespace WowStopwatcher.App.Features.Invoicing;
 
-/// <summary>Fills a DOCX template: repeats the table rows that use <c>line.*</c> markers, then replaces the markers.</summary>
+/// <summary>Fills a DOCX template: repeats the table rows that use <c>line.*</c> markers (once per line) or <c>service.*</c> markers (once per service row), then replaces the markers.</summary>
 public sealed partial class DocxTemplateFiller
 {
     [GeneratedRegex(@"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}")]
@@ -20,11 +20,13 @@ public sealed partial class DocxTemplateFiller
     /// <param name="outputPath">The filled DOCX; overwritten if present.</param>
     /// <param name="values">Invoice-level values by marker name.</param>
     /// <param name="lines">One dictionary per invoice line, by marker name (for example "line.date").</param>
+    /// <param name="serviceRows">One dictionary per service row, by marker name (for example "service.name"); a row that uses both kinds repeats per line.</param>
     public void Fill(
         string templatePath,
         string outputPath,
         IReadOnlyDictionary<string, string> values,
-        IReadOnlyList<IReadOnlyDictionary<string, string>> lines)
+        IReadOnlyList<IReadOnlyDictionary<string, string>> lines,
+        IReadOnlyList<IReadOnlyDictionary<string, string>>? serviceRows = null)
     {
         File.Copy(templatePath, outputPath, overwrite: true);
         using var document = WordprocessingDocument.Open(outputPath, true);
@@ -32,7 +34,8 @@ public sealed partial class DocxTemplateFiller
         var lineOfRow = new Dictionary<OpenXmlElement, IReadOnlyDictionary<string, string>>();
         foreach (var root in roots)
         {
-            RepeatRows(root, lines, lineOfRow);
+            RepeatRows(root, lines, UsesLineMarker, lineOfRow);
+            RepeatRows(root, serviceRows ?? [], UsesServiceMarker, lineOfRow);
         }
 
         // One pass: every paragraph is replaced once, so inserted values are never scanned for markers again.
@@ -59,7 +62,7 @@ public sealed partial class DocxTemplateFiller
 
     private static string? Lookup(string name, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string>? line)
     {
-        if (name.StartsWith("line.", StringComparison.Ordinal))
+        if (InvoiceBuiltins.IsLineMarker(name) || InvoiceBuiltins.IsServiceMarker(name))
         {
             return line is not null && line.TryGetValue(name, out var lineValue) ? lineValue : null;
         }
@@ -70,12 +73,13 @@ public sealed partial class DocxTemplateFiller
     private static void RepeatRows(
         OpenXmlElement root,
         IReadOnlyList<IReadOnlyDictionary<string, string>> lines,
+        Func<TableRow, bool> usesMarker,
         Dictionary<OpenXmlElement, IReadOnlyDictionary<string, string>> lineOfRow)
     {
         // Only the innermost rows with a line marker repeat, so a row that merely contains a repeated nested table does not.
         var rows = root.Descendants<TableRow>()
-            .Where(UsesLineMarker)
-            .Where(r => !r.Descendants<TableRow>().Any(UsesLineMarker))
+            .Where(usesMarker)
+            .Where(r => !r.Descendants<TableRow>().Any(usesMarker))
             .ToList();
 
         foreach (var row in rows)
@@ -96,9 +100,14 @@ public sealed partial class DocxTemplateFiller
         }
     }
 
-    private static bool UsesLineMarker(TableRow row) =>
-        row.Descendants<Paragraph>().Any(p =>
-            TemplateMarkers.Find(DocxParts.TextOf(p)).Any(n => n.StartsWith("line.", StringComparison.Ordinal)));
+    private static bool UsesLineMarker(TableRow row) => UsesMarker(row, InvoiceBuiltins.IsLineMarker);
+
+    // A row that has both kinds is a line row (it is repeated first, so its clones no longer count here).
+    private static bool UsesServiceMarker(TableRow row) =>
+        !UsesLineMarker(row) && UsesMarker(row, InvoiceBuiltins.IsServiceMarker);
+
+    private static bool UsesMarker(TableRow row, Func<string, bool> isKind) =>
+        row.Descendants<Paragraph>().Any(p => TemplateMarkers.Find(DocxParts.TextOf(p)).Any(isKind));
 
     // The replacement goes into the text element where the marker starts, so it keeps that run's formatting.
     private static void ReplaceIn(Paragraph paragraph, Func<string, string?> lookup)

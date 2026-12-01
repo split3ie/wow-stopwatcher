@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,6 +25,8 @@ public sealed partial class StatisticsViewModel : ObservableObject
     private readonly Dictionary<string, IReadOnlyList<IStatisticsStopwatchAction>> _actionsByStopwatch = [];
     private readonly DispatcherTimer _timer;
     private bool _expandedToday;
+    private StatisticsResult? _result;
+    private DateOnly _today;
 
     public StatisticsViewModel(
         IStopwatchState state,
@@ -43,10 +46,38 @@ public sealed partial class StatisticsViewModel : ObservableObject
         _actions = actions.ToList();
 
         _timer = new DispatcherTimer(RefreshInterval, DispatcherPriority.Normal, (_, _) => Reload());
+        _today = _state.GetSnapshot().Today;
+        Calendar = new StatisticsCalendarViewModel(_today, Loc.Culture.DateTimeFormat.FirstDayOfWeek, Loc.Culture);
+        Calendar.ViewChanged += (_, _) => OnViewChanged();
         Reload();
     }
 
+    public StatisticsCalendarViewModel Calendar { get; }
+
+    /// <summary>Every logged day, newest first; the cards of the shown period are in <see cref="VisibleDays"/>.</summary>
     public ObservableCollection<DayViewModel> Days { get; } = [];
+
+    /// <summary>The day cards of the shown month, or the single card of the shown day.</summary>
+    public ObservableCollection<DayViewModel> VisibleDays { get; } = [];
+
+    /// <summary>The month rows of the shown year, newest first.</summary>
+    public ObservableCollection<YearMonthRowViewModel> YearRows { get; } = [];
+
+    public bool IsYearMode => Calendar.IsYearMode;
+
+    public bool IsMonthMode => Calendar.IsMonthMode;
+
+    public bool IsDayMode => Calendar.IsDayMode;
+
+    /// <summary>True when the shown period has something to show.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNoContent))]
+    private bool _hasContent;
+
+    public bool HasNoContent => !HasContent;
+
+    [ObservableProperty]
+    private string _emptyText = string.Empty;
 
     public ObservableCollection<LegendItemViewModel> Legend { get; } = [];
 
@@ -194,10 +225,102 @@ public sealed partial class StatisticsViewModel : ObservableObject
         var today = _state.GetSnapshot().Today;
         var names = definitions.ToDictionary(d => d.Id, d => d.Name);
 
+        _result = result;
+        _today = today;
         UpdateLegend(definitions);
         UpdateDays(result, today, names);
         HasDays = Days.Count > 0;
+        Calendar.Update(today, result.Days.Where(d => d.Total > TimeSpan.Zero || d.SessionCount > 0).Select(d => d.Date).ToHashSet());
+        UpdateView();
         OnSelectionChanged();
+    }
+
+    private void OnViewChanged()
+    {
+        EndSelect();
+        OnPropertyChanged(nameof(IsYearMode));
+        OnPropertyChanged(nameof(IsMonthMode));
+        OnPropertyChanged(nameof(IsDayMode));
+        UpdateView();
+        OnSelectionChanged();
+    }
+
+    /// <summary>Fills the right-hand panel for the calendar's mode from the last loaded statistics.</summary>
+    private void UpdateView()
+    {
+        if (_result is null)
+        {
+            return;
+        }
+
+        var culture = Loc.Culture;
+        var year = Calendar.DisplayYear;
+        var month = Calendar.DisplayMonth;
+        string period;
+        List<DayViewModel> visible = [];
+
+        foreach (var day in Days)
+        {
+            day.AlwaysExpanded = Calendar.IsDayMode;
+        }
+
+        switch (Calendar.Mode)
+        {
+            case StatisticsViewMode.Year:
+                var stats = YearStatisticsBuilder.Build(_result.Days, year, _today);
+                CollectionSync.Resize(YearRows, stats.Months.Count, () => new YearMonthRowViewModel(Calendar));
+                for (var i = 0; i < stats.Months.Count; i++)
+                {
+                    YearRows[i].Update(stats.Months[i], culture);
+                }
+
+                HasContent = stats.Months.Any(m => m.Stopwatches.Count > 0 || m.Total > TimeSpan.Zero);
+                period = year.ToString(CultureInfo.InvariantCulture);
+                break;
+            case StatisticsViewMode.Day:
+                var date = Calendar.SelectedDate;
+                visible = Days.Where(d => d.Date == date).ToList();
+                HasContent = visible.Count > 0;
+                period = date.ToString(Loc.T("stats.format.dayWithYear"), culture);
+                break;
+            default:
+                visible = Days.Where(d => d.Date.Year == year && d.Date.Month == month).ToList();
+                HasContent = visible.Count > 0;
+                period = $"{MonthNames.Of(culture, month)} {year.ToString(CultureInfo.InvariantCulture)}";
+                break;
+        }
+
+        if (Calendar.Mode != StatisticsViewMode.Year)
+        {
+            YearRows.Clear();
+        }
+
+        SyncVisibleDays(visible);
+        EmptyText = HasDays ? Loc.T("stats.emptyPeriod", ("period", period)) : Loc.T("stats.empty");
+    }
+
+    private void SyncVisibleDays(List<DayViewModel> target)
+    {
+        for (var i = VisibleDays.Count - 1; i >= 0; i--)
+        {
+            if (!target.Contains(VisibleDays[i]))
+            {
+                VisibleDays.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < target.Count; i++)
+        {
+            var at = VisibleDays.IndexOf(target[i]);
+            if (at < 0)
+            {
+                VisibleDays.Insert(i, target[i]);
+            }
+            else if (at != i)
+            {
+                VisibleDays.Move(at, i);
+            }
+        }
     }
 
     private void UpdateLegend(IReadOnlyList<StopwatchDefinition> definitions)
@@ -250,7 +373,11 @@ public sealed partial class StatisticsViewModel : ObservableObject
         if (!_expandedToday)
         {
             _expandedToday = true;
-            Days.FirstOrDefault(d => d.Date == today)?.Toggle();
+            var todayCard = Days.FirstOrDefault(d => d.Date == today);
+            if (todayCard is not null)
+            {
+                todayCard.IsExpanded = true;
+            }
         }
     }
 }
