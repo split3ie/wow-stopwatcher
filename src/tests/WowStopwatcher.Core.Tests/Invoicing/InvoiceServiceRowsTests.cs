@@ -46,6 +46,36 @@ public class InvoiceServiceRowsTests
     }
 
     [Fact]
+    public void IsDefault_marks_the_default_row_only()
+    {
+        var services = new[] { Svc("a", "Testing", 0) };
+
+        var rows = InvoiceServiceRows.Build([Line(10, "a"), Line(20, null)], services, "General", null);
+
+        Assert.Equal([false, true], rows.Select(r => r.IsDefault));
+    }
+
+    [Fact]
+    public void IsDefault_is_set_on_the_listed_row_the_default_merged_into()
+    {
+        var services = new[] { Svc("a", "Testing", 0), Svc("b", "Dev", 1) };
+
+        var rows = InvoiceServiceRows.Build([Line(10, "a"), Line(20, "b"), Line(30, null)], services, "dev", null);
+
+        Assert.Equal([false, true], rows.Select(r => r.IsDefault));
+    }
+
+    [Fact]
+    public void IsDefault_is_set_on_a_default_row_created_by_the_reported_difference()
+    {
+        var services = new[] { Svc("a", "Testing", 0) };
+
+        var rows = InvoiceServiceRows.Build([Line(10, "a")], services, "General", 40);
+
+        Assert.Equal([("Testing", false), ("General", true)], rows.Select(r => (r.Name, r.IsDefault)));
+    }
+
+    [Fact]
     public void DeletedServicesWithTime_FollowTheLiveOnesBeforeTheDefault()
     {
         var services = new[] { Svc("old", "Old", 0, deleted: true), Svc("a", "Testing", 1), Svc("unused", "Unused", 2) };

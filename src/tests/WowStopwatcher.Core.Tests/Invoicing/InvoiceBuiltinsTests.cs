@@ -33,7 +33,7 @@ public class InvoiceBuiltinsTests
     {
         var v = InvoiceBuiltins.Create(90, 10m, "EUR", "Acme", Period, null, new DateOnly(2026, 3, 5), De);
 
-        Assert.Equal("1.50", v[InvoiceBuiltins.Hours]);
+        Assert.Equal("1.5", v[InvoiceBuiltins.Hours]);
         Assert.Equal("15.00", v[InvoiceBuiltins.Amount]);
         Assert.Equal("February 2026", v[InvoiceBuiltins.PeriodName]);
         Assert.Equal("01.02.2026", v[InvoiceBuiltins.PeriodStart]);
@@ -159,6 +159,19 @@ public class InvoiceBuiltinsTests
         Assert.False(InvoiceBuiltins.IsBuiltin("Hours"));
         Assert.True(InvoiceBuiltins.IsLineMarker("line.anything"));
         Assert.False(InvoiceBuiltins.IsLineMarker("hours"));
+    }
+
+    [Theory]
+    [InlineData(3420, "57")]
+    [InlineData(3450, "57.5")]
+    [InlineData(3440, "57.33")]
+    public void Hours_DropTrailingZeros(int minutes, string expected)
+    {
+        var line = new InvoiceLine(new DateOnly(2026, 2, 9), minutes, "n", [new InvoiceLineSource("a", "Alpha")]);
+
+        Assert.Equal(expected, InvoiceBuiltins.Create(minutes, 10m, "EUR", "Acme", Period, 1, new DateOnly(2026, 3, 5), Us)[InvoiceBuiltins.Hours]);
+        Assert.Equal(expected, InvoiceBuiltins.CreateLine(line, 10m, Us)[InvoiceBuiltins.LineHours]);
+        Assert.Equal(expected, InvoiceBuiltins.CreateService(new InvoiceServiceRow("S", minutes), 10m)[InvoiceBuiltins.ServiceHours]);
     }
 
     [Fact]

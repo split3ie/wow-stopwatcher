@@ -94,6 +94,6 @@ public static class InvoiceServiceRows
             }
         }
 
-        return rows.Where(r => r.Minutes > 0).Select(r => new InvoiceServiceRow(r.Name, r.Minutes)).ToList();
+        return rows.Where(r => r.Minutes > 0).Select(r => new InvoiceServiceRow(r.Name, r.Minutes, r.IsDefault)).ToList();
     }
 }

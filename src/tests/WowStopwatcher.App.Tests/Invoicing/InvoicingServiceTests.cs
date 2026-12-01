@@ -364,7 +364,7 @@ public sealed class InvoicingServiceTests : IDisposable
 
         Assert.Equal(GenerateOutcome.Generated, result.Outcome);
         _companies.Update(_companies.Get(CompanyId)! with { FileNamePattern = "{{hours}}" });
-        Assert.Equal("2.00.pdf", _service.SuggestFileName(CompanyId, November));
+        Assert.Equal("2.pdf", _service.SuggestFileName(CompanyId, November));
     }
 
     [Fact]
@@ -710,6 +710,24 @@ public sealed class InvoicingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generation_is_blocked_by_a_default_service_name_script_error_when_reported_hours_create_the_default_row()
+    {
+        UseTemplate("{{hours}}");
+        _companies.AddService(new CompanyService("s1", CompanyId, "Work", 0));
+        _companies.Update(_companies.Get(CompanyId)! with { DefaultServiceName = "return (", DefaultServiceKind = PlaceholderKind.Script });
+        Allocate(Nov2);
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(lines, 0, "s1"));
+        Assert.True(_service.SetReportedMinutes(CompanyId, November, 450));
+
+        var result = await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "out", "inv.pdf"), CancellationToken.None);
+
+        Assert.Equal(GenerateOutcome.Blocked, result.Outcome);
+        var block = Assert.Single(result.Blocks!);
+        Assert.Equal(GenerateBlockKind.ServiceNameError, block.Kind);
+        Assert.Null(block.Alias);
+    }
+
+    [Fact]
     public void A_service_name_draft_renders_for_the_sample_invoice()
     {
         var ok = _service.RenderServiceNameForSample(CompanyId, 2m, "return period.name", PlaceholderKind.Script);
@@ -791,7 +809,7 @@ public sealed class InvoicingServiceTests : IDisposable
             new PlaceholderDefinition(2, CompanyId, "currency", PlaceholderKind.Automatic, string.Empty, false, 1),
         ];
 
-        Assert.Equal("Override-1.00-EUR.pdf", _service.SuggestFileName(CompanyId, November));
+        Assert.Equal("Override-1-EUR.pdf", _service.SuggestFileName(CompanyId, November));
         Assert.Equal(new InvoiceSummary(60, 30, 90, 60, null, 60m, 60m, "EUR"), _service.GetSummary(CompanyId, November));
     }
 

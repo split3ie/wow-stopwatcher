@@ -3,7 +3,7 @@ using System.Globalization;
 namespace WowStopwatcher.Core.Invoicing;
 
 /// <summary>
-/// The built-in template values. Numbers use the invariant culture ("0.00"); dates use the given culture and the company's date format (the culture's short date when none).
+/// The built-in template values. Money numbers use the invariant culture ("0.00"); hours use it too but drop trailing zeros ("57", "57.5", "57.33"); dates use the given culture and the company's date format (the culture's short date when none).
 /// </summary>
 public static class InvoiceBuiltins
 {
@@ -121,7 +121,7 @@ public static class InvoiceBuiltins
     {
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [Hours] = Number(InvoiceMath.Hours(totalMinutes)),
+            [Hours] = HoursText(InvoiceMath.Hours(totalMinutes)),
             [Minutes] = totalMinutes.ToString(CultureInfo.InvariantCulture),
             [Rate] = Number(rate),
             [Amount] = Number(InvoiceMath.Amount(totalMinutes, rate)),
@@ -145,7 +145,7 @@ public static class InvoiceBuiltins
             [LineDate] = FormatDate(line.Date, culture, dateFormat),
             [LineStopwatch] = string.Join(", ", line.Sources.Select(s => s.StopwatchName)),
             [LineTime] = $"{line.Minutes / 60}:{line.Minutes % 60:00}",
-            [LineHours] = Number(InvoiceMath.Hours(line.Minutes)),
+            [LineHours] = HoursText(InvoiceMath.Hours(line.Minutes)),
             [LineAmount] = Number(InvoiceMath.Amount(line.Minutes, rate)),
             [LineNote] = line.Note,
             [LineService] = serviceName,
@@ -157,7 +157,7 @@ public static class InvoiceBuiltins
         {
             [ServiceName] = row.Name,
             [ServiceTime] = $"{row.Minutes / 60}:{row.Minutes % 60:00}",
-            [ServiceHours] = Number(InvoiceMath.Hours(row.Minutes)),
+            [ServiceHours] = HoursText(InvoiceMath.Hours(row.Minutes)),
             [ServiceAmount] = Number(InvoiceMath.Amount(row.Minutes, rate)),
         };
 
@@ -177,6 +177,8 @@ public static class InvoiceBuiltins
         literal.DateTimeFormat.DateSeparator = "/";
         return date.ToString(dateFormat, literal);
     }
+
+    private static string HoursText(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
     private static string Number(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 }
