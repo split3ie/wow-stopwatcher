@@ -51,6 +51,7 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
         _fileNamePattern = company.FileNamePattern;
         _askDestination = company.AskDestination;
         _outputFolder = company.OutputFolder ?? string.Empty;
+        _sentFolder = company.SentFolder ?? string.Empty;
         DefaultService = new ServiceNameFieldViewModel(
             dependencies.Service,
             company.Id,
@@ -145,6 +146,9 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _outputFolder;
+
+    [ObservableProperty]
+    private string _sentFolder;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RateDisplay))]
@@ -302,6 +306,7 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
             FileNamePattern = FileNamePattern,
             AskDestination = AskDestination,
             OutputFolder = string.IsNullOrWhiteSpace(OutputFolder) ? null : OutputFolder.Trim(),
+            SentFolder = string.IsNullOrWhiteSpace(SentFolder) ? null : SentFolder.Trim(),
         });
         UpdateFileExample();
         RefreshServiceResults();
@@ -401,6 +406,8 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
     partial void OnAskDestinationChanged(bool value) => Edited();
 
     partial void OnOutputFolderChanged(string value) => Edited();
+
+    partial void OnSentFolderChanged(string value) => Edited();
 
     private void Edited()
     {
@@ -625,6 +632,24 @@ public sealed partial class CompanySettingsViewModel : ObservableObject
             OutputFolder = folder;
             _saver.Flush();
         }
+    }
+
+    [RelayCommand]
+    private async Task PickSentFolderAsync()
+    {
+        var folder = await _d.Picker.PickFolderAsync(Loc.T("invoicing.settings.sentFolderPickTitle"));
+        if (folder is not null)
+        {
+            SentFolder = folder;
+            _saver.Flush();
+        }
+    }
+
+    [RelayCommand]
+    private void ClearSentFolder()
+    {
+        SentFolder = string.Empty;
+        _saver.Flush();
     }
 
     [RelayCommand]

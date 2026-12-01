@@ -63,6 +63,13 @@ public sealed partial class PlaceholdersViewModel : ObservableObject
     [RelayCommand]
     private void ToggleBuiltins() => IsBuiltinsExpanded = !IsBuiltinsExpanded;
 
+    /// <summary>Whether the whole Placeholders section is open; collapsed by default.</summary>
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    [RelayCommand]
+    private void Toggle() => IsExpanded = !IsExpanded;
+
     [ObservableProperty]
     private bool _isBusy;
 

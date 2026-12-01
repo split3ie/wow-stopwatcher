@@ -42,6 +42,9 @@ public interface IInvoiceRepository
     /// <summary>Makes a paid invoice sent again and clears the paid time. Nothing else is touched.</summary>
     void MarkUnpaid(long invoiceId);
 
+    /// <summary>Changes only the stored file path of the invoice (generation time and hash are not touched).</summary>
+    void SetFilePath(long invoiceId, string filePath);
+
     /// <summary>Stores the month's copy of the services (see <see cref="Invoice.ServicesJson"/>).</summary>
     void SetServicesJson(long invoiceId, string servicesJson);
 

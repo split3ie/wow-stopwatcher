@@ -40,6 +40,7 @@ public sealed partial class PlaceholderRowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ResultText))]
+    [NotifyPropertyChangedFor(nameof(IsHiddenButShown))]
     private bool _hidden;
 
     [ObservableProperty]
@@ -48,6 +49,7 @@ public sealed partial class PlaceholderRowViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ResultText))]
+    [NotifyPropertyChangedFor(nameof(IsHiddenButShown))]
     private bool _resultIsError;
 
     public bool IsStatic => Kind == PlaceholderKind.Static;
@@ -95,7 +97,14 @@ public sealed partial class PlaceholderRowViewModel : ObservableObject
         OnPropertyChanged(nameof(ResultText));
     }
 
-    internal void RefreshMask() => OnPropertyChanged(nameof(ResultText));
+    /// <summary>True when the row is set to hide with amounts but amounts are shown now, so the result is dimmed with a note.</summary>
+    public bool IsHiddenButShown => Hidden && !_owner.AmountsHidden && !ResultIsError;
+
+    internal void RefreshMask()
+    {
+        OnPropertyChanged(nameof(ResultText));
+        OnPropertyChanged(nameof(IsHiddenButShown));
+    }
 
     internal PlaceholderDefinition ToDefinition(string companyId, int order) =>
         new(Id, companyId, InvoiceBuiltins.Canonical(Alias.Trim()) ?? Alias.Trim(), Kind, IsAutomatic ? string.Empty : Value, Hidden, order);

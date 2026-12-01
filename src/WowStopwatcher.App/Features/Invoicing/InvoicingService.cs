@@ -524,8 +524,16 @@ public sealed class InvoicingService
     /// Freezes the invoice: stores a snapshot and every live day. If lines or values changed since the file was generated and
     /// <paramref name="confirmChanged"/> is false, nothing is changed and <see cref="MarkSentResult.ChangedSinceGeneration"/> is returned.
     /// </summary>
-    public MarkSentResult MarkSent(string companyId, InvoicePeriod period, bool confirmChanged)
+    public MarkSentResult MarkSent(string companyId, InvoicePeriod period, bool confirmChanged) =>
+        MarkSent(companyId, period, confirmChanged, out _);
+
+    /// <summary>
+    /// Like <see cref="MarkSent(string, InvoicePeriod, bool)"/>; after the status is saved, the PDF is moved to the company's sent folder
+    /// (when set). <paramref name="move"/> tells whether it moved, failed or clashes with a file there (ask, then <see cref="ResolveFileClash"/>).
+    /// </summary>
+    public MarkSentResult MarkSent(string companyId, InvoicePeriod period, bool confirmChanged, out SentFileMove move)
     {
+        move = SentFileMove.None;
         var company = Require(companyId);
         var existing = _invoices.Get(companyId, period);
         if (existing?.Status.IsFrozen() == true)
@@ -558,13 +566,22 @@ public sealed class InvoicingService
         SaveServicesCopy(_invoices.Get(companyId, period) ?? invoice, company);
         var toFreeze = days.Where(d => !d.Edited).Select(d => new StoredInvoiceDay(d.Date, false, d.Lines)).ToList();
         _invoices.MarkSent(invoice.Id, _time.GetUtcNow(), JsonSerializer.Serialize(snapshot), toFreeze);
+        move = company.SentFolder is { } sent && !string.IsNullOrWhiteSpace(sent)
+            ? TryMove(invoice.Id, _invoices.Get(companyId, period)?.FilePath, sent.Trim(), replace: false, numbered: false)
+            : SentFileMove.None;
         return MarkSentResult.Sent;
     }
 
     /// <summary>Makes a sent invoice editable again; days that were not edited go live. Returns false when it was not sent.</summary>
-    public bool MarkPending(string companyId, InvoicePeriod period)
+    public bool MarkPending(string companyId, InvoicePeriod period) => MarkPending(companyId, period, out _);
+
+    /// <summary>
+    /// Like <see cref="MarkPending(string, InvoicePeriod)"/>; a PDF that lies in the company's sent folder goes back to its output folder (when set).
+    /// </summary>
+    public bool MarkPending(string companyId, InvoicePeriod period, out SentFileMove move)
     {
-        Require(companyId);
+        move = SentFileMove.None;
+        var company = Require(companyId);
         var invoice = _invoices.Get(companyId, period);
         if (invoice is null || invoice.Status != InvoiceStatus.Sent)
         {
@@ -572,7 +589,81 @@ public sealed class InvoicingService
         }
 
         _invoices.MarkPending(invoice.Id);
+        if (!string.IsNullOrWhiteSpace(company.SentFolder)
+            && !string.IsNullOrWhiteSpace(company.OutputFolder)
+            && invoice.FilePath is { } path
+            && IsInFolder(path, company.SentFolder.Trim()))
+        {
+            move = TryMove(invoice.Id, path, company.OutputFolder.Trim(), replace: false, numbered: false);
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// Finishes a move that clashed with an existing file: <paramref name="replace"/> overwrites it, otherwise the file is saved under the
+    /// first free numbered name. The invoice status is not touched.
+    /// </summary>
+    public SentFileMove ResolveFileClash(string companyId, InvoicePeriod period, string targetFolder, bool replace)
+    {
+        Require(companyId);
+        var invoice = _invoices.Get(companyId, period);
+        return invoice is null ? SentFileMove.None : TryMove(invoice.Id, invoice.FilePath, targetFolder, replace, numbered: !replace);
+    }
+
+    /// <summary>Stores a PDF the user located as the invoice's file. Status, snapshot and hash are not touched. Returns false without an invoice.</summary>
+    public bool SetFilePath(string companyId, InvoicePeriod period, string path)
+    {
+        Require(companyId);
+        if (_invoices.Get(companyId, period) is not { } invoice || string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        _invoices.SetFilePath(invoice.Id, path);
+        return true;
+    }
+
+    private static string TrimEnd(string path) => path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    private static bool IsInFolder(string filePath, string folder)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        return directory is not null && string.Equals(TrimEnd(directory), TrimEnd(Path.GetFullPath(folder)), comparison);
+    }
+
+    private SentFileMove TryMove(long invoiceId, string? filePath, string folder, bool replace, bool numbered)
+    {
+        if (filePath is null || !File.Exists(filePath) || IsInFolder(filePath, folder))
+        {
+            return SentFileMove.None;
+        }
+
+        try
+        {
+            var name = Path.GetFileName(filePath);
+            var target = Path.Combine(folder, name);
+            if (File.Exists(target) && !replace)
+            {
+                var free = UniqueFileName.Next(name, n => File.Exists(Path.Combine(folder, n)));
+                if (!numbered)
+                {
+                    return new SentFileMove(SentFileMoveOutcome.Clash, folder, name, free);
+                }
+
+                target = Path.Combine(folder, free);
+            }
+
+            Directory.CreateDirectory(folder);
+            File.Move(filePath, target, overwrite: replace);
+            _invoices.SetFilePath(invoiceId, target);
+            return new SentFileMove(SentFileMoveOutcome.Moved, folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new SentFileMove(SentFileMoveOutcome.Failed, folder);
+        }
     }
 
     /// <summary>Marks a sent invoice as paid (stores the paid time). Returns false when it was not sent; nothing else changes.</summary>

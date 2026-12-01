@@ -1011,4 +1011,165 @@ public sealed class InvoicingServiceTests : IDisposable
             return Task.CompletedTask;
         }
     }
+
+    private string SentSetup(out string output, out string sent, string fileName = "inv.pdf", bool createFile = true)
+    {
+        output = Path.Combine(_folder, "out");
+        sent = Path.Combine(_folder, "sent");
+        Directory.CreateDirectory(output);
+        var file = Path.Combine(output, fileName);
+        if (createFile)
+        {
+            File.WriteAllText(file, "pdf");
+        }
+
+        _companies.Update(_companies.Get(CompanyId)! with { OutputFolder = output, SentFolder = sent });
+        _invoices.SetFilePath(_invoices.GetOrCreate(CompanyId, November).Id, file);
+        return file;
+    }
+
+    [Fact]
+    public void Mark_sent_moves_the_file_to_the_sent_folder_and_updates_the_path()
+    {
+        var file = SentSetup(out _, out var sent);
+
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false, out var move));
+
+        var expected = Path.Combine(sent, "inv.pdf");
+        Assert.Equal(SentFileMoveOutcome.Moved, move.Outcome);
+        Assert.False(File.Exists(file));
+        Assert.True(File.Exists(expected));
+        Assert.Equal(expected, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void Mark_sent_with_a_clash_changes_the_status_and_leaves_the_file()
+    {
+        var file = SentSetup(out _, out var sent);
+        Directory.CreateDirectory(sent);
+        File.WriteAllText(Path.Combine(sent, "inv.pdf"), "old");
+        File.WriteAllText(Path.Combine(sent, "inv (2).pdf"), "old2");
+
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false, out var move));
+
+        Assert.Equal(SentFileMoveOutcome.Clash, move.Outcome);
+        Assert.Equal("inv (3).pdf", move.NumberedName);
+        Assert.Equal(sent, move.TargetFolder);
+        Assert.Equal(InvoiceStatus.Sent, _invoices.Get(CompanyId, November)!.Status);
+        Assert.True(File.Exists(file));
+        Assert.Equal(file, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void Resolving_a_clash_with_replace_overwrites_the_existing_file()
+    {
+        var file = SentSetup(out _, out var sent);
+        Directory.CreateDirectory(sent);
+        File.WriteAllText(Path.Combine(sent, "inv.pdf"), "old");
+        _service.MarkSent(CompanyId, November, confirmChanged: false, out var move);
+
+        var result = _service.ResolveFileClash(CompanyId, November, move.TargetFolder!, replace: true);
+
+        var target = Path.Combine(sent, "inv.pdf");
+        Assert.Equal(SentFileMoveOutcome.Moved, result.Outcome);
+        Assert.Equal("pdf", File.ReadAllText(target));
+        Assert.False(File.Exists(file));
+        Assert.Equal(target, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void Resolving_a_clash_with_save_as_uses_the_numbered_name_and_keeps_the_existing_file()
+    {
+        SentSetup(out _, out var sent);
+        Directory.CreateDirectory(sent);
+        File.WriteAllText(Path.Combine(sent, "inv.pdf"), "old");
+        _service.MarkSent(CompanyId, November, confirmChanged: false, out var move);
+
+        var result = _service.ResolveFileClash(CompanyId, November, move.TargetFolder!, replace: false);
+
+        var target = Path.Combine(sent, "inv (2).pdf");
+        Assert.Equal(SentFileMoveOutcome.Moved, result.Outcome);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(sent, "inv.pdf")));
+        Assert.Equal("pdf", File.ReadAllText(target));
+        Assert.Equal(target, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void Mark_pending_moves_the_file_back_to_the_output_folder()
+    {
+        var file = SentSetup(out _, out _);
+        _service.MarkSent(CompanyId, November, confirmChanged: false, out _);
+
+        Assert.True(_service.MarkPending(CompanyId, November, out var move));
+
+        Assert.Equal(SentFileMoveOutcome.Moved, move.Outcome);
+        Assert.True(File.Exists(file));
+        Assert.Equal(file, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void Mark_pending_with_a_clash_in_the_output_folder_asks()
+    {
+        var file = SentSetup(out _, out var sent);
+        _service.MarkSent(CompanyId, November, confirmChanged: false, out _);
+        File.WriteAllText(file, "other");
+
+        Assert.True(_service.MarkPending(CompanyId, November, out var move));
+
+        Assert.Equal(SentFileMoveOutcome.Clash, move.Outcome);
+        Assert.Equal(InvoiceStatus.Pending, _invoices.Get(CompanyId, November)!.Status);
+        Assert.Equal(Path.Combine(sent, "inv.pdf"), _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void Without_a_sent_folder_mark_sent_does_not_move_the_file()
+    {
+        var file = SentSetup(out _, out _);
+        _companies.Update(_companies.Get(CompanyId)! with { SentFolder = null });
+
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false, out var move));
+
+        Assert.Equal(SentFileMoveOutcome.NotNeeded, move.Outcome);
+        Assert.True(File.Exists(file));
+        Assert.Equal(file, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void A_missing_file_is_not_moved_and_does_not_block_mark_sent()
+    {
+        SentSetup(out _, out _, createFile: false);
+
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false, out var move));
+
+        Assert.Equal(SentFileMoveOutcome.NotNeeded, move.Outcome);
+    }
+
+    [Fact]
+    public void A_failed_move_still_marks_the_invoice_as_sent()
+    {
+        var file = SentSetup(out _, out var sent);
+        File.WriteAllText(sent, "a file where the folder should be");
+
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false, out var move));
+
+        Assert.Equal(SentFileMoveOutcome.Failed, move.Outcome);
+        Assert.Equal(InvoiceStatus.Sent, _invoices.Get(CompanyId, November)!.Status);
+        Assert.True(File.Exists(file));
+        Assert.Equal(file, _invoices.Get(CompanyId, November)!.FilePath);
+    }
+
+    [Fact]
+    public void SetFilePath_changes_only_the_path_of_a_sent_invoice()
+    {
+        SentSetup(out _, out _);
+        _companies.Update(_companies.Get(CompanyId)! with { SentFolder = null });
+        _service.MarkSent(CompanyId, November, confirmChanged: false);
+        var before = _invoices.Get(CompanyId, November)!;
+
+        Assert.True(_service.SetFilePath(CompanyId, November, Path.Combine(_folder, "found.pdf")));
+
+        var after = _invoices.Get(CompanyId, November)!;
+        Assert.Equal(Path.Combine(_folder, "found.pdf"), after.FilePath);
+        Assert.Equal(before with { FilePath = after.FilePath }, after);
+    }
 }

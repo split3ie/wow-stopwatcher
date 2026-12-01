@@ -166,6 +166,12 @@ public sealed partial class InvoiceRowViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanOpenFile))]
     private void ShowInFolder() => _owner.ShowInFolder(this);
 
+    /// <summary>True when a file is stored for the month but it is gone from the disk.</summary>
+    public bool CanFindFile => HasFileName && !Data.FileExists;
+
+    [RelayCommand]
+    private Task FindFileAsync() => _owner.FindFileAsync(this);
+
     [RelayCommand(CanExecute = nameof(CanGenerate))]
     private Task GenerateAsync() => _owner.GenerateAsync(this);
 

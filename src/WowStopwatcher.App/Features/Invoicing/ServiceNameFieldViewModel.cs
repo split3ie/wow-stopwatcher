@@ -38,12 +38,14 @@ public sealed partial class ServiceNameFieldViewModel : ObservableObject
 
     /// <summary>The text, or the script code when <see cref="Kind"/> is <see cref="PlaceholderKind.Script"/>.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayText))]
     private string _name;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStatic))]
     [NotifyPropertyChangedFor(nameof(IsScript))]
     [NotifyPropertyChangedFor(nameof(KindIndex))]
+    [NotifyPropertyChangedFor(nameof(DisplayText))]
     private PlaceholderKind _kind;
 
     /// <summary>True when the name cannot be changed (a sent invoice).</summary>
@@ -53,6 +55,7 @@ public sealed partial class ServiceNameFieldViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasResult))]
+    [NotifyPropertyChangedFor(nameof(DisplayText))]
     private string _resultText = string.Empty;
 
     [ObservableProperty]
@@ -65,6 +68,9 @@ public sealed partial class ServiceNameFieldViewModel : ObservableObject
     public bool IsEditable => !IsReadOnly;
 
     public bool HasResult => ResultText.Length > 0;
+
+    /// <summary>The final name for read-only display: the resolved result when there is one (script, or static text with markers), otherwise the plain text.</summary>
+    public string DisplayText => IsScript || HasResult ? ResultText : Name;
 
     /// <summary>0 for static text, 1 for a script (the index in the source list).</summary>
     public int KindIndex

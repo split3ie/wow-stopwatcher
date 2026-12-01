@@ -15,7 +15,7 @@ namespace WowStopwatcher.Data;
 public sealed class SqliteDatabase
 {
     /// <summary>Current schema version.</summary>
-    public const int LatestSchemaVersion = 19;
+    public const int LatestSchemaVersion = 20;
 
     private readonly DatabaseKey? _key;
 
@@ -557,6 +557,15 @@ public sealed class SqliteDatabase
             {
                 Execute(connection, "PRAGMA foreign_keys = ON;");
             }
+        }
+
+        if (version < 20)
+        {
+            // The folder a generated PDF is moved to when the invoice is marked as sent.
+            using var transaction = connection.BeginTransaction();
+            Execute(connection, "ALTER TABLE companies ADD COLUMN sent_folder TEXT NULL;", transaction);
+            Execute(connection, "PRAGMA user_version = 20;", transaction);
+            transaction.Commit();
         }
     }
 

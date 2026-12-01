@@ -70,6 +70,7 @@
                         <MenuItem Header="{Binding PaidText}" Command="{Binding TogglePaidCommand}" IsVisible="{Binding IsFrozen}" />
                         <MenuItem Header="{loc:T invoicing.action.setReported}" Command="{Binding SetReportedCommand}" />
                         <MenuItem Header="{loc:T invoicing.action.showInFolder}" Command="{Binding ShowInFolderCommand}" />
+                        <MenuItem Header="{loc:T invoicing.action.findFile}" Command="{Binding FindFileCommand}" IsVisible="{Binding CanFindFile}" />
                         <Separator />
                         <MenuItem Header="{loc:T invoicing.action.showDetails}" Command="{Binding ShowDetailsCommand}" />
                       </MenuFlyout>
