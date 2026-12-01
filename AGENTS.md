@@ -129,7 +129,7 @@ tools/                         Only the published `WowStopwatcher.BuildTool.exe`
   Invoicing off: no Invoices page (and, since InvoicesPin needs it, no Invoices PIN), no Invoice button in Statistics, and its packages (DocumentFormat.OpenXml, Jint, PDFtoImage, AvaloniaEdit, AvaloniaEdit.TextMate) are not referenced;
   Encryption off: the database stays plain as before (no key store, no Protect data or recovery windows, no encryption step); an encrypted database shows `DatabaseErrorWindow` and is not changed; Settings › Data exports a plain `.zip` and refuses `.wsbackup` files and other encrypted databases; InvoicesPin is off too.
   InvoicesPin off: no PIN step in Protect data, no Invoices lock, no PIN card in Settings, no PIN check in Settings › Data.
-  Autostart also registers nothing on an unsupported system or when the process path is unknown.
+  Autostart also registers nothing on an unsupported system, when the process path is unknown, or when the app runs from a Debug build output (`bin\Debug`).
 
 ## Commands
 
