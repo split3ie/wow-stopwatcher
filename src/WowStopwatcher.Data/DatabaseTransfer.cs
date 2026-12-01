@@ -294,6 +294,85 @@ public sealed class DatabaseTransfer
     }
 
     /// <summary>
+    /// Moves a database that cannot be opened (newer, damaged, or encrypted without a usable key) out of the way so the app can start with
+    /// fresh data. Works on files only and never opens the database: the database, its <c>-wal</c> and <c>-shm</c> files and its key file are
+    /// copied to <c>&lt;its folder&gt;/backups/&lt;name&gt;-before-fresh-&lt;yyyyMMdd-HHmmss&gt;.db</c> (key file next to it by
+    /// <see cref="DatabaseKeyFile.PathFor"/>), the copies are checked by length, and only then the originals are deleted, the database first.
+    /// These names are not matched by <see cref="DatabaseBackupCleaner"/>. Returns the backup path.
+    /// </summary>
+    /// <exception cref="DatabaseTransferException">
+    /// <see cref="TransferErrorCode.SourceMissing"/>: no database. <see cref="TransferErrorCode.BackupFailed"/>: copying or deleting the database
+    /// failed, nothing changed. <see cref="TransferErrorCode.LeftoverFile"/>: the data is backed up and the database is gone, but a sidecar or the key file could not be deleted.
+    /// </exception>
+    public string MoveAsideForFreshStart(string dbPath)
+    {
+        dbPath = Path.GetFullPath(dbPath);
+        if (!File.Exists(dbPath))
+        {
+            throw new DatabaseTransferException(TransferErrorCode.SourceMissing, $"The database '{dbPath}' does not exist.");
+        }
+
+        var folder = Path.Combine(Path.GetDirectoryName(dbPath)!, "backups");
+        var stamp = _time.GetLocalNow().ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        var baseName = $"{Path.GetFileNameWithoutExtension(dbPath)}-before-fresh-{stamp}";
+        var target = Path.Combine(folder, baseName + ".db");
+        for (var n = 2; File.Exists(target) || File.Exists(DatabaseKeyFile.PathFor(target)); n++)
+        {
+            target = Path.Combine(folder, $"{baseName}-{n}.db");
+        }
+
+        var pairs = new List<(string Original, string Copy)>
+        {
+            (dbPath, target),
+            (dbPath + "-wal", target + "-wal"),
+            (dbPath + "-shm", target + "-shm"),
+            (DatabaseKeyFile.PathFor(dbPath), DatabaseKeyFile.PathFor(target)),
+        };
+        pairs.RemoveAll(p => p.Original != dbPath && !File.Exists(p.Original));
+
+        var copied = new List<string>();
+        try
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var (original, copy) in pairs)
+            {
+                File.Copy(original, copy, overwrite: false);
+                copied.Add(copy);
+                if (new FileInfo(original).Length != new FileInfo(copy).Length)
+                {
+                    throw new IOException($"The copy of '{Path.GetFileName(original)}' does not match the original.");
+                }
+            }
+
+            File.Delete(dbPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            foreach (var copy in copied)
+            {
+                TryDelete(copy);
+            }
+
+            throw new DatabaseTransferException(TransferErrorCode.BackupFailed, $"The data could not be moved aside: {ex.Message}", ex);
+        }
+
+        try
+        {
+            foreach (var (original, _) in pairs.Skip(1))
+            {
+                File.Delete(original);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new DatabaseTransferException(
+                TransferErrorCode.LeftoverFile, $"The data is backed up to '{target}', but a file next to the database could not be deleted: {ex.Message}", ex);
+        }
+
+        return target;
+    }
+
+    /// <summary>
     /// Writes <paramref name="zipPath"/> with a consistent, verified copy of the plain database (<c>wowstopwatcher.db</c>) and the
     /// <c>templates</c> folder inside <paramref name="dataFolder"/> (if present). Written to <c>.tmp</c> first, then renamed over the target.
     /// This is the old, unprotected format; an encrypted database is exported with <see cref="ExportEncrypted"/>.

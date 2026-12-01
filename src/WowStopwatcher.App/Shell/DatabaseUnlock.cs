@@ -182,12 +182,12 @@ public sealed class DatabaseUnlock(
         var lookup = Lookup(path);
         if (lookup.FileError is not null)
         {
-            throw new DatabaseOpenException(DatabaseProblem.KeyFileDamaged, lookup.FileError.Path, lookup.FileError.Message, lookup.FileError);
+            throw new DatabaseOpenException(DatabaseProblem.KeyFileDamaged, lookup.FileError.Path, lookup.FileError.Message, lookup.FileError, path);
         }
 
         if (lookup.File is null)
         {
-            throw new DatabaseOpenException(DatabaseProblem.KeyFileMissing, DatabaseKeyFile.PathFor(path), "The key file next to the database is missing.");
+            throw new DatabaseOpenException(DatabaseProblem.KeyFileMissing, DatabaseKeyFile.PathFor(path), "The key file next to the database is missing.", databasePath: path);
         }
 
         var contents = lookup.File;

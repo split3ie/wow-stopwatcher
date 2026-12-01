@@ -76,7 +76,30 @@
                 IsVisible="{Binding CanUseDefault}"
                 Click="OnUseDefaultClick"
                 Content="{loc:T dbError.useDefault}" />
+        <Button Classes="secondary"
+                Margin="8,0,0,0"
+                IsVisible="{Binding ShowStartFreshButton}"
+                Click="OnStartFreshClick"
+                Content="{loc:T dbError.startFresh}" />
       </WrapPanel>
+      <StackPanel Spacing="10"
+                  IsVisible="{Binding IsConfirmingFresh}">
+        <TextBlock Text="{loc:T dbError.freshWarning}"
+                   FontSize="13"
+                   LineHeight="19"
+                   Foreground="{DynamicResource DangerBrush}"
+                   TextWrapping="Wrap" />
+        <StackPanel HorizontalAlignment="Right"
+                    Orientation="Horizontal"
+                    Spacing="8">
+          <Button Classes="secondary"
+                  Click="OnCancelFreshClick"
+                  Content="{loc:T dbError.freshCancel}" />
+          <Button Classes="dangerSolid"
+                  Click="OnConfirmFreshClick"
+                  Content="{loc:T dbError.freshConfirm}" />
+        </StackPanel>
+      </StackPanel>
       <StackPanel Margin="0,4,0,0"
                   HorizontalAlignment="Right"
                   Orientation="Horizontal"
