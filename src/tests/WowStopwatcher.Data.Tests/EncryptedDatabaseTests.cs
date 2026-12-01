@@ -104,6 +104,11 @@ public sealed class EncryptedDatabaseTests : EncryptionTestBase
             Exec(connection, "INSERT INTO stopwatches (id, name, color, sort_order) VALUES ('a', 'English', '#2F6FEB', 0)");
             Exec(connection, "DROP TABLE goal_resets");
             Exec(connection, "ALTER TABLE invoice_lines DROP COLUMN logged");
+            Exec(connection, "ALTER TABLE invoice_lines DROP COLUMN service_id");
+            Exec(connection, "ALTER TABLE companies DROP COLUMN default_service_kind");
+            Exec(connection, "ALTER TABLE companies DROP COLUMN default_service_name");
+            Exec(connection, "DROP TABLE company_services");
+            Exec(connection, "ALTER TABLE invoices DROP COLUMN services_json");
             Exec(connection, "PRAGMA user_version = 13");
         }
 

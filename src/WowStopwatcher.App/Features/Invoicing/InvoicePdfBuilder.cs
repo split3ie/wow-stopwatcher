@@ -21,6 +21,7 @@ public sealed class InvoicePdfBuilder
         string templatePath,
         IReadOnlyDictionary<string, string> values,
         IReadOnlyList<IReadOnlyDictionary<string, string>> lines,
+        IReadOnlyList<IReadOnlyDictionary<string, string>> serviceRows,
         CancellationToken cancellationToken)
     {
         var folder = Path.Combine(Path.GetTempPath(), "wowstopwatcher-invoice-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +30,7 @@ public sealed class InvoicePdfBuilder
         {
             var docx = Path.Combine(folder, "invoice.docx");
             var pdf = Path.Combine(folder, "invoice.pdf");
-            _filler.Fill(templatePath, docx, values, lines);
+            _filler.Fill(templatePath, docx, values, lines, serviceRows);
             await _converter.ConvertAsync(docx, pdf, cancellationToken);
             return pdf;
         }

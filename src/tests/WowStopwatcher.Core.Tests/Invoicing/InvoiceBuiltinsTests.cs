@@ -107,12 +107,12 @@ public class InvoiceBuiltinsTests
     }
 
     [Fact]
-    public void Create_ContainsEveryNonLineBuiltin()
+    public void Create_ContainsEveryNonLineNonServiceBuiltin()
     {
         var v = InvoiceBuiltins.Create(0, 0m, "USD", "", Period, null, new DateOnly(2026, 3, 5), Us);
 
         Assert.Equal(
-            InvoiceBuiltins.All.Where(n => !InvoiceBuiltins.IsLineMarker(n)).Order(),
+            InvoiceBuiltins.All.Where(n => !InvoiceBuiltins.IsLineMarker(n) && !InvoiceBuiltins.IsServiceMarker(n)).Order(),
             v.Keys.Order());
     }
 
@@ -159,5 +159,28 @@ public class InvoiceBuiltinsTests
         Assert.False(InvoiceBuiltins.IsBuiltin("Hours"));
         Assert.True(InvoiceBuiltins.IsLineMarker("line.anything"));
         Assert.False(InvoiceBuiltins.IsLineMarker("hours"));
+    }
+
+    [Fact]
+    public void CreateService_FormatsValues()
+    {
+        var v = InvoiceBuiltins.CreateService(new InvoiceServiceRow("Testing", 125), 40m);
+
+        Assert.Equal("Testing", v[InvoiceBuiltins.ServiceName]);
+        Assert.Equal("2:05", v[InvoiceBuiltins.ServiceTime]);
+        Assert.Equal("2.08", v[InvoiceBuiltins.ServiceHours]);
+        Assert.Equal("83.33", v[InvoiceBuiltins.ServiceAmount]);
+        Assert.True(InvoiceBuiltins.IsServiceMarker(InvoiceBuiltins.ServiceName));
+        Assert.False(InvoiceBuiltins.IsServiceMarker(InvoiceBuiltins.LineNote));
+        Assert.Contains(InvoiceBuiltins.ServiceAmount, InvoiceBuiltins.MoneyNames);
+    }
+
+    [Fact]
+    public void CreateLine_HasTheServiceName()
+    {
+        var line = new InvoiceLine(new DateOnly(2026, 2, 9), 5, "n", []);
+
+        Assert.Equal("Testing", InvoiceBuiltins.CreateLine(line, 1m, Us, null, "Testing")[InvoiceBuiltins.LineService]);
+        Assert.Equal(string.Empty, InvoiceBuiltins.CreateLine(line, 1m, Us)[InvoiceBuiltins.LineService]);
     }
 }

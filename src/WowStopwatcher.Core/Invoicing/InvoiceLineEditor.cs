@@ -25,7 +25,7 @@ public static class InvoiceLineEditor
 
     /// <summary>
     /// Merges the lines at <paramref name="indices"/> (at least two, distinct) into one at the position of the first:
-    /// minutes summed, sources united without duplicates, distinct non-empty notes joined with "; ", logged when any of them is.
+    /// minutes summed, sources united without duplicates, distinct non-empty notes joined with "; ", logged when any of them is, the service of the first line that has one.
     /// </summary>
     public static IReadOnlyList<InvoiceLine> Merge(IReadOnlyList<InvoiceLine> lines, IReadOnlyCollection<int> indices)
     {
@@ -56,7 +56,7 @@ public static class InvoiceLineEditor
         }
 
         var note = string.Join("; ", selected.Select(l => l.Note.Trim()).Where(n => n.Length > 0).Distinct());
-        var merged = selected[0] with { Minutes = selected.Sum(l => l.Minutes), Note = note, Logged = selected.Any(l => l.Logged), Sources = sources, MovedIn = InvoiceLineMoves.Combine(selected.SelectMany(l => l.MovedIn)) };
+        var merged = selected[0] with { Minutes = selected.Sum(l => l.Minutes), Note = note, Logged = selected.Any(l => l.Logged), ServiceId = selected.Select(l => l.ServiceId).FirstOrDefault(id => id is not null), Sources = sources, MovedIn = InvoiceLineMoves.Combine(selected.SelectMany(l => l.MovedIn)) };
 
         var result = new List<InvoiceLine>();
         for (var i = 0; i < lines.Count; i++)
@@ -86,7 +86,7 @@ public static class InvoiceLineEditor
     /// no custom line, dates without a gap) into one line on <paramref name="target"/>. <paramref name="days"/> has the current lines of
     /// every selected date. Returns the new lines of each selected date, in date order; a day left without lines stays in the result.
     /// The merged line sits at the place of the first selected line of the target day; the time that came from other days
-    /// is remembered in <see cref="InvoiceLine.MovedIn"/>.
+    /// is remembered in <see cref="InvoiceLine.MovedIn"/>. The merged line takes the service of the first selected line that has one.
     /// </summary>
     public static IReadOnlyList<(DateOnly Date, IReadOnlyList<InvoiceLine> Lines)> MergeAcrossDays(
         IReadOnlyDictionary<DateOnly, IReadOnlyList<InvoiceLine>> days,
@@ -146,6 +146,7 @@ public static class InvoiceLineEditor
             Minutes = selected.Sum(s => s.Line.Minutes),
             Note = note,
             Logged = selected.Any(s => s.Line.Logged),
+            ServiceId = selected.Select(s => s.Line.ServiceId).FirstOrDefault(id => id is not null),
             Sources = sources,
             MovedIn = InvoiceLineMoves.Combine(moves, target),
         };
@@ -227,6 +228,15 @@ public static class InvoiceLineEditor
         var line = Get(lines, index);
         var result = lines.ToList();
         result[index] = line with { Logged = logged };
+        return result;
+    }
+
+    /// <summary>Sets the company service of the line at <paramref name="index"/>; null clears it (the default service name applies).</summary>
+    public static IReadOnlyList<InvoiceLine> SetService(IReadOnlyList<InvoiceLine> lines, int index, string? serviceId)
+    {
+        var line = Get(lines, index);
+        var result = lines.ToList();
+        result[index] = line with { ServiceId = serviceId };
         return result;
     }
 

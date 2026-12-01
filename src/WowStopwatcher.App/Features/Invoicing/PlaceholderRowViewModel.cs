@@ -104,7 +104,7 @@ public sealed partial class PlaceholderRowViewModel : ObservableObject
     internal string NormalizedAlias => InvoiceBuiltins.Canonical(Alias.Trim()) ?? Alias.Trim();
 
     internal static bool IsInvoiceBuiltin(string alias) =>
-        InvoiceBuiltins.Canonical(alias.Trim()) is { } name && !InvoiceBuiltins.IsLineMarker(name);
+        InvoiceBuiltins.Canonical(alias.Trim()) is { } name && !InvoiceBuiltins.IsLineMarker(name) && !InvoiceBuiltins.IsServiceMarker(name);
 
     partial void OnAliasChanged(string value)
     {

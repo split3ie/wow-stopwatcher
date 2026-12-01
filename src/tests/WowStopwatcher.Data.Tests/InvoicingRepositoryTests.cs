@@ -571,7 +571,7 @@ public class InvoicingRepositoryTests
         {
             using (var created = new TempDatabase())
             {
-                Assert.Equal(15, SqliteDatabase.LatestSchemaVersion);
+                Assert.Equal(18, SqliteDatabase.LatestSchemaVersion);
                 File.Copy(created.Database.Path, path);
             }
 
@@ -582,6 +582,11 @@ public class InvoicingRepositoryTests
                 command.CommandText = """
                     PRAGMA foreign_keys = OFF;
                     ALTER TABLE invoice_lines DROP COLUMN logged;
+                    ALTER TABLE invoice_lines DROP COLUMN service_id;
+                    ALTER TABLE companies DROP COLUMN default_service_kind;
+                    ALTER TABLE companies DROP COLUMN default_service_name;
+                    DROP TABLE company_services;
+                    ALTER TABLE invoices DROP COLUMN services_json;
                     INSERT INTO invoices (id, company_id, year, month, status) VALUES (1, 'a', 2026, 11, 'pending');
                     INSERT INTO invoice_days (invoice_id, local_date, edited) VALUES (1, '2026-11-03', 1);
                     INSERT INTO invoice_lines (invoice_id, local_date, minutes, note, sort_order) VALUES (1, '2026-11-03', 30, 'x', 0);
@@ -596,6 +601,225 @@ public class InvoicingRepositoryTests
             var line = new SqliteInvoiceRepository(database).GetStoredDays(1).Single().Lines.Single();
             Assert.Equal("x", line.Note);
             Assert.False(line.Logged);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Company_RoundTripsTheDefaultServiceName()
+    {
+        var (db, companies, _) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a") with { DefaultServiceName = "General" });
+            Assert.Equal("General", companies.Get("a")!.DefaultServiceName);
+
+            companies.Update(companies.Get("a")! with { DefaultServiceName = null });
+            Assert.Null(companies.Get("a")!.DefaultServiceName);
+        }
+    }
+
+    [Fact]
+    public void Company_RoundTripsTheDefaultServiceKind()
+    {
+        var (db, companies, _) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a") with { DefaultServiceName = "return 'x'", DefaultServiceKind = PlaceholderKind.Script });
+            Assert.Equal(PlaceholderKind.Script, companies.Get("a")!.DefaultServiceKind);
+
+            companies.Update(companies.Get("a")! with { DefaultServiceKind = PlaceholderKind.Static });
+            Assert.Equal(PlaceholderKind.Static, companies.Get("a")!.DefaultServiceKind);
+        }
+    }
+
+    [Fact]
+    public void Services_RoundTripAndChangeTheKind()
+    {
+        var (db, companies, _) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a"));
+            companies.AddService(new CompanyService("s1", "a", "Testing", 0));
+            companies.AddService(new CompanyService("s2", "a", "return 'x'", 1, false, PlaceholderKind.Script));
+            Assert.Equal([PlaceholderKind.Static, PlaceholderKind.Script], companies.GetServices("a", true).Select(s => s.Kind));
+
+            companies.SetServiceKind("s1", PlaceholderKind.Script);
+            Assert.Equal([PlaceholderKind.Script, PlaceholderKind.Script], companies.GetServices("a", true).Select(s => s.Kind));
+        }
+    }
+
+    [Fact]
+    public void Services_AddRenameReorderAndSoftDelete()
+    {
+        var (db, companies, _) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a"));
+            companies.Insert(NewCompany("b", 1));
+            companies.AddService(new CompanyService("s1", "a", "Testing", 0));
+            companies.AddService(new CompanyService("s2", "a", "Dev", 1));
+            companies.AddService(new CompanyService("s3", "b", "Other", 0));
+
+            Assert.Equal(["Testing", "Dev"], companies.GetServices("a", false).Select(s => s.Name));
+
+            companies.RenameService("s2", "Development");
+            companies.ReorderServices("a", ["s2", "s1"]);
+            Assert.Equal(["Development", "Testing"], companies.GetServices("a", false).Select(s => s.Name));
+
+            companies.DeleteService("s1");
+            Assert.Equal(["Development"], companies.GetServices("a", false).Select(s => s.Name));
+            var all = companies.GetServices("a", true);
+            Assert.Equal([("Development", false), ("Testing", true)], all.Select(s => (s.Name, s.IsDeleted)));
+            Assert.Equal(["Other"], companies.GetServices("b", true).Select(s => s.Name));
+        }
+    }
+
+    [Fact]
+    public void ReplaceDay_RoundTripsTheServiceId()
+    {
+        var (db, companies, invoices) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a"));
+            var invoice = invoices.GetOrCreate("a", new InvoicePeriod(2026, 11));
+
+            invoices.ReplaceDay(invoice.Id, Day(3, true, Line(3, 30, "x", ("s1", "One")) with { ServiceId = "svc" }, Line(3, 15, "y", ("s1", "One"))));
+
+            var lines = invoices.GetStoredDays(invoice.Id).Single().Lines;
+            Assert.Equal(["svc", null], lines.Select(l => l.ServiceId));
+        }
+    }
+
+    [Fact]
+    public void Migration_V15ToV16_AddsServicesAndKeepsLines()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "wowstopwatcher-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "v15.db");
+        try
+        {
+            using (var created = new TempDatabase())
+            {
+                File.Copy(created.Database.Path, path);
+            }
+
+            using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    PRAGMA foreign_keys = OFF;
+                    ALTER TABLE invoice_lines DROP COLUMN service_id;
+                    ALTER TABLE companies DROP COLUMN default_service_kind;
+                    ALTER TABLE companies DROP COLUMN default_service_name;
+                    DROP TABLE company_services;
+                    ALTER TABLE invoices DROP COLUMN services_json;
+                    INSERT INTO invoices (id, company_id, year, month, status) VALUES (1, 'a', 2026, 11, 'pending');
+                    INSERT INTO invoice_days (invoice_id, local_date, edited) VALUES (1, '2026-11-03', 1);
+                    INSERT INTO invoice_lines (invoice_id, local_date, minutes, note, sort_order) VALUES (1, '2026-11-03', 30, 'x', 0);
+                    PRAGMA user_version = 15;
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var database = new SqliteDatabase(path);
+
+            Assert.Equal(SqliteDatabase.LatestSchemaVersion, database.GetSchemaVersion());
+            var line = new SqliteInvoiceRepository(database).GetStoredDays(1).Single().Lines.Single();
+            Assert.Equal("x", line.Note);
+            Assert.Null(line.ServiceId);
+            Assert.Empty(new SqliteCompanyRepository(database).GetServices("a", true));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Migration_V16ToV17_AddsServicesJsonAndKeepsInvoices()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "wowstopwatcher-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "v16.db");
+        try
+        {
+            using (var created = new TempDatabase())
+            {
+                File.Copy(created.Database.Path, path);
+            }
+
+            using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    PRAGMA foreign_keys = OFF;
+                    ALTER TABLE company_services DROP COLUMN kind;
+                    ALTER TABLE companies DROP COLUMN default_service_kind;
+                    ALTER TABLE invoices DROP COLUMN services_json;
+                    INSERT INTO invoices (id, company_id, year, month, status) VALUES (1, 'a', 2026, 11, 'pending');
+                    PRAGMA user_version = 16;
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var database = new SqliteDatabase(path);
+
+            Assert.Equal(SqliteDatabase.LatestSchemaVersion, database.GetSchemaVersion());
+            var repository = new SqliteInvoiceRepository(database);
+            var invoice = repository.GetForCompany("a").Single();
+            Assert.Null(invoice.ServicesJson);
+            repository.SetServicesJson(invoice.Id, "{}");
+            Assert.Equal("{}", repository.GetForCompany("a").Single().ServicesJson);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Migration_V17ToV18_AddsServiceKindsDefaultingToStatic()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "wowstopwatcher-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "v17.db");
+        try
+        {
+            using (var created = new TempDatabase())
+            {
+                File.Copy(created.Database.Path, path);
+            }
+
+            using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    PRAGMA foreign_keys = OFF;
+                    ALTER TABLE company_services DROP COLUMN kind;
+                    ALTER TABLE companies DROP COLUMN default_service_kind;
+                    INSERT INTO companies (id, name, color, sort_order, rate, currency, file_name_pattern, ask_destination, next_invoice_number, created_utc, default_service_name)
+                        VALUES ('a', 'A', '#2F6FEB', 0, '10', 'EUR', 'x', 1, 1, 0, 'General');
+                    INSERT INTO company_services (id, company_id, name, sort_order, is_deleted) VALUES ('s1', 'a', 'Testing', 0, 0);
+                    PRAGMA user_version = 17;
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var database = new SqliteDatabase(path);
+
+            Assert.Equal(18, database.GetSchemaVersion());
+            var companies = new SqliteCompanyRepository(database);
+            var company = companies.Get("a")!;
+            Assert.Equal("General", company.DefaultServiceName);
+            Assert.Equal(PlaceholderKind.Static, company.DefaultServiceKind);
+            Assert.Equal(PlaceholderKind.Static, companies.GetServices("a", true).Single().Kind);
         }
         finally
         {

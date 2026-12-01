@@ -16,6 +16,10 @@ internal static class InvoicingMessages
             "invoicing.block.placeholderError",
             ("alias", reason.Alias ?? string.Empty),
             ("reason", Script(reason.ErrorCode, reason.Detail))),
+        GenerateBlockKind.ServiceNameError => Loc.T(
+            "invoicing.block.serviceNameError",
+            ("name", string.IsNullOrEmpty(reason.Alias) ? Loc.T("invoicing.block.defaultServiceName") : reason.Alias),
+            ("reason", Script(reason.ErrorCode, reason.Detail))),
         _ => string.Empty,
     };
 

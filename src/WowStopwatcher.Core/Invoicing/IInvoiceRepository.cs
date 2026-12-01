@@ -36,6 +36,9 @@ public interface IInvoiceRepository
     /// <summary>Makes the invoice pending again: deletes stored days with Edited=false and their lines; clears the sent time and snapshot.</summary>
     void MarkPending(long invoiceId);
 
+    /// <summary>Stores the month's copy of the services (see <see cref="Invoice.ServicesJson"/>).</summary>
+    void SetServicesJson(long invoiceId, string servicesJson);
+
     /// <summary>Sets the reported time of the invoice (minutes, greater than 0), or clears it with null. Status and stored days are not touched.</summary>
     void SetReportedMinutes(long invoiceId, int? minutes);
 }

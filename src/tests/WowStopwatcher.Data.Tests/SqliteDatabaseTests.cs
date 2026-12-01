@@ -99,7 +99,7 @@ public class SqliteDatabaseTests
             var database = new SqliteDatabase(path);
             var after = DateTimeOffset.UtcNow.AddSeconds(2);
 
-            Assert.Equal(15, SqliteDatabase.LatestSchemaVersion);
+            Assert.Equal(18, SqliteDatabase.LatestSchemaVersion);
             Assert.Equal(SqliteDatabase.LatestSchemaVersion, database.GetSchemaVersion());
             var all = new SqliteStopwatchRepository(database).GetAll(includeDeleted: true);
             Assert.Equal(2, all.Count);
@@ -470,6 +470,7 @@ public class SqliteDatabaseTests
                 using var command = connection.CreateCommand();
                 command.CommandText = """
                     CREATE TABLE companies (id TEXT PRIMARY KEY);
+                    CREATE TABLE invoices (id INTEGER PRIMARY KEY);
                     CREATE TABLE invoice_lines (id INTEGER PRIMARY KEY);
                     INSERT INTO invoice_lines VALUES (1);
                     PRAGMA user_version = 11;
@@ -508,7 +509,7 @@ public class SqliteDatabaseTests
             using (var connection = seed.OpenConnection())
             {
                 using var command = connection.CreateCommand();
-                command.CommandText = "DROP TABLE goal_resets; ALTER TABLE invoice_lines DROP COLUMN logged; PRAGMA user_version = 13;";
+                command.CommandText = "DROP TABLE goal_resets; ALTER TABLE invoice_lines DROP COLUMN logged; ALTER TABLE invoice_lines DROP COLUMN service_id; ALTER TABLE companies DROP COLUMN default_service_kind; ALTER TABLE companies DROP COLUMN default_service_name; DROP TABLE company_services; ALTER TABLE invoices DROP COLUMN services_json; PRAGMA user_version = 13;";
                 command.ExecuteNonQuery();
             }
 

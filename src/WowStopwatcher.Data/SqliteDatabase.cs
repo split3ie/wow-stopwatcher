@@ -15,7 +15,7 @@ namespace WowStopwatcher.Data;
 public sealed class SqliteDatabase
 {
     /// <summary>Current schema version.</summary>
-    public const int LatestSchemaVersion = 15;
+    public const int LatestSchemaVersion = 18;
 
     private readonly DatabaseKey? _key;
 
@@ -488,6 +488,44 @@ public sealed class SqliteDatabase
             using var transaction = connection.BeginTransaction();
             Execute(connection, "ALTER TABLE invoice_lines ADD COLUMN logged INTEGER NOT NULL DEFAULT 0;", transaction);
             Execute(connection, "PRAGMA user_version = 15;", transaction);
+            transaction.Commit();
+            version = 15;
+        }
+
+        if (version < 16)
+        {
+            // Services per company (soft-deleted, so old lines keep their name), a default service name and a service per invoice line.
+            using var transaction = connection.BeginTransaction();
+            Execute(connection, "ALTER TABLE companies ADD COLUMN default_service_name TEXT NULL;", transaction);
+            Execute(connection, "ALTER TABLE invoice_lines ADD COLUMN service_id TEXT NULL;", transaction);
+            Execute(connection, """
+                CREATE TABLE company_services (
+                    id TEXT PRIMARY KEY NOT NULL, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL, sort_order INTEGER NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0);
+                """, transaction);
+            Execute(connection, "CREATE INDEX idx_company_services_company ON company_services (company_id);", transaction);
+            Execute(connection, "PRAGMA user_version = 16;", transaction);
+            transaction.Commit();
+            version = 16;
+        }
+
+        if (version < 17)
+        {
+            // The month's copy of the company's services and default service name, saved when the invoice is generated or sent.
+            using var transaction = connection.BeginTransaction();
+            Execute(connection, "ALTER TABLE invoices ADD COLUMN services_json TEXT NULL;", transaction);
+            Execute(connection, "PRAGMA user_version = 17;", transaction);
+            transaction.Commit();
+            version = 17;
+        }
+
+        if (version < 18)
+        {
+            // A service name (and the default one) is static text or a script, like a placeholder; stored the same way ("static" or "script").
+            using var transaction = connection.BeginTransaction();
+            Execute(connection, "ALTER TABLE company_services ADD COLUMN kind TEXT NOT NULL DEFAULT 'static';", transaction);
+            Execute(connection, "ALTER TABLE companies ADD COLUMN default_service_kind TEXT NOT NULL DEFAULT 'static';", transaction);
+            Execute(connection, "PRAGMA user_version = 18;", transaction);
             transaction.Commit();
         }
     }

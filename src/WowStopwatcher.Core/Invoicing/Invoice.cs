@@ -14,6 +14,7 @@ namespace WowStopwatcher.Core.Invoicing;
 /// <param name="SentUtc">When it was marked as sent.</param>
 /// <param name="SnapshotJson">Values frozen when it was marked as sent.</param>
 /// <param name="ReportedMinutes">Total minutes reported for the month; replaces the sum of the billed lines. Null: the sum of the billed lines is used.</param>
+/// <param name="ServicesJson">The month's saved copy of the company's services and default service name (JSON); null until the PDF is generated or the month is marked as sent. Kept when the invoice is made pending again.</param>
 public sealed record Invoice(
     long Id,
     string CompanyId,
@@ -25,4 +26,5 @@ public sealed record Invoice(
     string? GeneratedInputHash,
     DateTimeOffset? SentUtc,
     string? SnapshotJson,
-    int? ReportedMinutes = null);
+    int? ReportedMinutes = null,
+    string? ServicesJson = null);

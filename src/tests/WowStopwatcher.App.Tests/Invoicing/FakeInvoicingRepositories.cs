@@ -43,6 +43,31 @@ internal sealed class FakeCompanyRepository : ICompanyRepository
 
     public void SavePlaceholders(string companyId, IReadOnlyList<PlaceholderDefinition> placeholders) =>
         Placeholders[companyId] = placeholders.ToList();
+
+    public List<CompanyService> Services { get; } = [];
+
+    public IReadOnlyList<CompanyService> GetServices(string companyId, bool includeDeleted) =>
+        Services.Where(s => s.CompanyId == companyId && (includeDeleted || !s.IsDeleted)).OrderBy(s => s.SortOrder).ToList();
+
+    public void AddService(CompanyService service) => Services.Add(service);
+
+    public void RenameService(string serviceId, string name) =>
+        Services[Services.FindIndex(s => s.Id == serviceId)] = Services.First(s => s.Id == serviceId) with { Name = name };
+
+    public void SetServiceKind(string serviceId, PlaceholderKind kind) =>
+        Services[Services.FindIndex(s => s.Id == serviceId)] = Services.First(s => s.Id == serviceId) with { Kind = kind };
+
+    public void DeleteService(string serviceId) =>
+        Services[Services.FindIndex(s => s.Id == serviceId)] = Services.First(s => s.Id == serviceId) with { IsDeleted = true };
+
+    public void ReorderServices(string companyId, IReadOnlyList<string> orderedIds)
+    {
+        for (var i = 0; i < orderedIds.Count; i++)
+        {
+            var index = Services.FindIndex(s => s.Id == orderedIds[i] && s.CompanyId == companyId);
+            Services[index] = Services[index] with { SortOrder = i };
+        }
+    }
 }
 
 internal sealed class FakeInvoiceRepository : IInvoiceRepository
@@ -113,6 +138,8 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
 
         Replace(invoice with { Number = number, Status = InvoiceStatus.Sent, SentUtc = sentUtc, SnapshotJson = snapshotJson });
     }
+
+    public void SetServicesJson(long invoiceId, string servicesJson) => Replace(Find(invoiceId) with { ServicesJson = servicesJson });
 
     public void SetReportedMinutes(long invoiceId, int? minutes) => Replace(Find(invoiceId) with { ReportedMinutes = minutes });
 

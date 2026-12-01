@@ -229,4 +229,55 @@ public class InvoiceLineEditorTests
     {
         Assert.False(InvoiceLineEditor.AddCustom(Sample(), Day, 10, "n")[3].Logged);
     }
+
+    [Fact]
+    public void SetService_SetsAndClearsTheServiceOnlyOnThatLine()
+    {
+        var on = InvoiceLineEditor.SetService(Sample(), 1, "s1");
+
+        Assert.Equal([null, "s1", null], on.Select(l => l.ServiceId));
+        Assert.Null(InvoiceLineEditor.SetService(on, 1, null)[1].ServiceId);
+        Assert.Throws<ArgumentException>(() => InvoiceLineEditor.SetService(Sample(), 3, "s1"));
+    }
+
+    [Fact]
+    public void Split_Adjust_and_SetNote_KeepTheService()
+    {
+        var lines = InvoiceLineEditor.SetService(Sample(), 1, "s1");
+
+        Assert.Equal([null, "s1", "s1", null], InvoiceLineEditor.Split(lines, 1, 10).Select(l => l.ServiceId));
+        Assert.Equal("s1", InvoiceLineEditor.Adjust(lines, 1, 45)[1].ServiceId);
+        Assert.Equal("s1", InvoiceLineEditor.SetNote(lines, 1, "changed")[1].ServiceId);
+    }
+
+    [Fact]
+    public void Merge_TakesTheServiceOfTheFirstLineThatHasOne()
+    {
+        var lines = InvoiceLineEditor.SetService(InvoiceLineEditor.SetService(Sample(), 1, "s1"), 2, "s2");
+
+        Assert.Equal("s1", InvoiceLineEditor.Merge(lines, [0, 1, 2])[0].ServiceId);
+        Assert.Equal("s2", InvoiceLineEditor.Merge(lines, [0, 2])[0].ServiceId);
+        Assert.Null(InvoiceLineEditor.Merge(Sample(), [0, 1])[0].ServiceId);
+    }
+
+    [Fact]
+    public void MergeAcrossDays_TakesTheServiceOfTheFirstSelectedLineThatHasOne()
+    {
+        var next = Day.AddDays(1);
+        var days = new Dictionary<DateOnly, IReadOnlyList<InvoiceLine>>
+        {
+            [Day] = [L(60, A, "x")],
+            [next] = [new InvoiceLine(next, 30, "y", [A]) { ServiceId = "s1" }],
+        };
+
+        var result = InvoiceLineEditor.MergeAcrossDays(days, [(Day, 0), (next, 0)], Day);
+
+        Assert.Equal("s1", result[0].Lines.Single().ServiceId);
+    }
+
+    [Fact]
+    public void AddCustom_HasNoService()
+    {
+        Assert.Null(InvoiceLineEditor.AddCustom(Sample(), Day, 10, "n")[3].ServiceId);
+    }
 }

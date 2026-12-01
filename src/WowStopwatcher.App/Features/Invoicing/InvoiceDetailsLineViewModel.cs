@@ -10,6 +10,7 @@ public sealed partial class InvoiceDetailsLineViewModel : ObservableObject
 {
     private readonly InvoiceDetailsViewModel _owner;
     private readonly string _dayLabel;
+    private string? _appliedServiceId;
 
     internal InvoiceDetailsLineViewModel(
         InvoiceDetailsViewModel owner,
@@ -17,7 +18,8 @@ public sealed partial class InvoiceDetailsLineViewModel : ObservableObject
         int index,
         string dayLabel,
         IBrush dotBrush,
-        bool isEditable)
+        bool isEditable,
+        IReadOnlyList<ServiceOption> serviceOptions)
     {
         _owner = owner;
         _dayLabel = dayLabel;
@@ -34,7 +36,19 @@ public sealed partial class InvoiceDetailsLineViewModel : ObservableObject
         _timeText = InvoiceTimeText.Format(line.Minutes);
         _note = line.Note;
         _logged = line.Logged;
+        ServiceOptions = serviceOptions;
+        _selectedService = serviceOptions.FirstOrDefault(o => o.Id == line.ServiceId) ?? serviceOptions[0];
+        _appliedServiceId = _selectedService.Id;
     }
+
+    /// <summary>The service choices: "Default" first, then the company's services.</summary>
+    public IReadOnlyList<ServiceOption> ServiceOptions { get; }
+
+    /// <summary>The chosen service; "Default" (no id) when the line has none. Saved at once.</summary>
+    [ObservableProperty]
+    private ServiceOption? _selectedService;
+
+    public string ServiceLabel => Loc.T("invoicing.details.serviceLabel", ("name", LabelName), ("day", _dayLabel));
 
     /// <summary>The day of the line.</summary>
     public DateOnly Date { get; }
@@ -93,6 +107,18 @@ public sealed partial class InvoiceDetailsLineViewModel : ObservableObject
     partial void OnNoteChanged(string value) => _owner.NoteEdited(this);
 
     partial void OnLoggedChanged(bool value) => _owner.LoggedEdited(this);
+
+    partial void OnSelectedServiceChanged(ServiceOption? value)
+    {
+        // A null comes from the dropdown while its items load; an unchanged choice is not saved again.
+        if (value is null || value.Id == _appliedServiceId)
+        {
+            return;
+        }
+
+        _appliedServiceId = value.Id;
+        _owner.ServiceEdited(this);
+    }
 
     partial void OnIsSelectedChanged(bool value) => _owner.SelectionChanged();
 

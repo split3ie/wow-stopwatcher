@@ -67,15 +67,31 @@ public static class InvoiceBuiltins
     /// <summary>Line note.</summary>
     public const string LineNote = "line.note";
 
+    /// <summary>Line service name (the company's default service name when the line has none).</summary>
+    public const string LineService = "line.service";
+
+    /// <summary>Service row name.</summary>
+    public const string ServiceName = "service.name";
+
+    /// <summary>Service row time as "H:mm".</summary>
+    public const string ServiceTime = "service.time";
+
+    /// <summary>Service row hours.</summary>
+    public const string ServiceHours = "service.hours";
+
+    /// <summary>Service row amount.</summary>
+    public const string ServiceAmount = "service.amount";
+
     /// <summary>Every built-in name.</summary>
     public static readonly IReadOnlyList<string> All =
     [
         Hours, Minutes, Rate, Amount, Currency, PeriodMonth, PeriodName, PeriodMonthName, PeriodYear, PeriodStart, PeriodEnd, InvoiceNumber, Today, CompanyName,
         LineDate, LineStopwatch, LineTime, LineHours, LineAmount, LineNote,
+        LineService, ServiceName, ServiceTime, ServiceHours, ServiceAmount,
     ];
 
     /// <summary>The names whose value is money and is masked while amounts are hidden.</summary>
-    public static readonly IReadOnlyList<string> MoneyNames = [Rate, Amount, LineAmount];
+    public static readonly IReadOnlyList<string> MoneyNames = [Rate, Amount, LineAmount, ServiceAmount];
 
     private static readonly HashSet<string> Names = new(All, StringComparer.Ordinal);
 
@@ -88,7 +104,10 @@ public static class InvoiceBuiltins
     /// <summary>True when <paramref name="name"/> is a per-line marker (starts with "line.").</summary>
     public static bool IsLineMarker(string name) => name.StartsWith("line.", StringComparison.Ordinal);
 
-    /// <summary>Creates the invoice-level values (every built-in that is not a line marker).</summary>
+    /// <summary>True when <paramref name="name"/> is a per-service-row marker (starts with "service.").</summary>
+    public static bool IsServiceMarker(string name) => name.StartsWith("service.", StringComparison.Ordinal);
+
+    /// <summary>Creates the invoice-level values (every built-in that is not a line or service marker).</summary>
     public static Dictionary<string, string> Create(
         int totalMinutes,
         decimal rate,
@@ -119,8 +138,8 @@ public static class InvoiceBuiltins
         };
     }
 
-    /// <summary>Creates the per-line values for <paramref name="line"/>.</summary>
-    public static Dictionary<string, string> CreateLine(InvoiceLine line, decimal rate, CultureInfo culture, string? dateFormat = null) =>
+    /// <summary>Creates the per-line values for <paramref name="line"/>; <paramref name="serviceName"/> is its resolved service name (see <see cref="InvoiceServiceRows.NameOf"/>).</summary>
+    public static Dictionary<string, string> CreateLine(InvoiceLine line, decimal rate, CultureInfo culture, string? dateFormat = null, string serviceName = "") =>
         new(StringComparer.Ordinal)
         {
             [LineDate] = FormatDate(line.Date, culture, dateFormat),
@@ -129,6 +148,17 @@ public static class InvoiceBuiltins
             [LineHours] = Number(InvoiceMath.Hours(line.Minutes)),
             [LineAmount] = Number(InvoiceMath.Amount(line.Minutes, rate)),
             [LineNote] = line.Note,
+            [LineService] = serviceName,
+        };
+
+    /// <summary>Creates the per-service-row values for <paramref name="row"/>.</summary>
+    public static Dictionary<string, string> CreateService(InvoiceServiceRow row, decimal rate) =>
+        new(StringComparer.Ordinal)
+        {
+            [ServiceName] = row.Name,
+            [ServiceTime] = $"{row.Minutes / 60}:{row.Minutes % 60:00}",
+            [ServiceHours] = Number(InvoiceMath.Hours(row.Minutes)),
+            [ServiceAmount] = Number(InvoiceMath.Amount(row.Minutes, rate)),
         };
 
     /// <summary>

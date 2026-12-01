@@ -181,6 +181,35 @@
         </StackPanel>
       </l:FlexWrapPanel>
 
+      <!-- Services -->
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="fieldLabel" VerticalAlignment="Center" Text="{loc:T invoicing.settings.services}" />
+          <Button Grid.Column="1" Classes="outline" Command="{Binding AddServiceCommand}" Content="{loc:T invoicing.settings.services.add}" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Services}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ServiceRowViewModel">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
+                <vm:ServiceNameEditor DataContext="{Binding Field}" />
+                <Button Grid.Column="1" Classes="iconBtn"
+                        Command="{Binding DeleteCommand}"
+                        ToolTip.Tip="{loc:T invoicing.settings.services.delete}"
+                        AutomationProperties.Name="{loc:T invoicing.settings.services.delete}">
+                  <c:Icon Width="16" Height="16" Data="{StaticResource InvoicingIconTrash}" Stroke="{Binding $parent[Button].Foreground}" />
+                </Button>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="hint" TextWrapping="Wrap" Text="{loc:T invoicing.settings.services.empty}" IsVisible="{Binding !HasServices}" />
+        <StackPanel Spacing="6">
+          <TextBlock Classes="fieldLabel" Text="{loc:T invoicing.settings.defaultService}" />
+          <vm:ServiceNameEditor DataContext="{Binding DefaultService}" />
+          <TextBlock Classes="hint" TextWrapping="Wrap" Text="{loc:T invoicing.settings.defaultServiceHint}" />
+        </StackPanel>
+      </StackPanel>
+
       <TextBlock Classes="error" Text="{Binding MessageText}" IsVisible="{Binding HasMessage}" />
 
       <Button Classes="danger small"

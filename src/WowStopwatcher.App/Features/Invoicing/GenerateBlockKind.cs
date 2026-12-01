@@ -14,4 +14,7 @@ public enum GenerateBlockKind
 
     /// <summary>A placeholder used by the template has an error.</summary>
     PlaceholderError,
+
+    /// <summary>A service name (or the default one) used by the invoice has a script error.</summary>
+    ServiceNameError,
 }

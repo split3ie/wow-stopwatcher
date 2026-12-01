@@ -89,6 +89,51 @@ public sealed class DocxTemplateTests : IDisposable
     }
 
     [Fact]
+    public void Filler_repeats_service_rows_once_per_service()
+    {
+        var template = PathOf("t.docx");
+        Create(template, [new Table(Row("Service", "Hours"), Row("{{service.name}}", "{{service.hours}}"))]);
+        IReadOnlyList<IReadOnlyDictionary<string, string>> services =
+        [
+            Dict(("service.name", "Testing"), ("service.hours", "2.00")),
+            Dict(("service.name", "Development"), ("service.hours", "5.50")),
+        ];
+
+        new DocxTemplateFiller().Fill(template, PathOf("out.docx"), NoValues, [], services);
+
+        using var document = WordprocessingDocument.Open(PathOf("out.docx"), false);
+        var rows = document.MainDocumentPart!.Document!.Body!.Descendants<TableRow>().Select(r => r.InnerText).ToList();
+        Assert.Equal(["ServiceHours", "Testing2.00", "Development5.50"], rows);
+    }
+
+    [Fact]
+    public void Filler_repeats_a_row_with_line_and_service_markers_per_line_and_keeps_line_service()
+    {
+        var template = PathOf("t.docx");
+        Create(template, [new Table(Row("{{line.service}}", "{{service.name}}"))]);
+        IReadOnlyList<IReadOnlyDictionary<string, string>> lines = [Dict(("line.service", "Testing")), Dict(("line.service", "Dev"))];
+        IReadOnlyList<IReadOnlyDictionary<string, string>> services = [Dict(("service.name", "X"))];
+
+        new DocxTemplateFiller().Fill(template, PathOf("out.docx"), NoValues, lines, services);
+
+        using var document = WordprocessingDocument.Open(PathOf("out.docx"), false);
+        var rows = document.MainDocumentPart!.Document!.Body!.Descendants<TableRow>().Select(r => r.InnerText).ToList();
+        Assert.Equal(["Testing{{service.name}}", "Dev{{service.name}}"], rows);
+    }
+
+    [Fact]
+    public void Filler_removes_the_service_row_when_there_are_no_service_rows()
+    {
+        var template = PathOf("t.docx");
+        Create(template, [new Table(Row("Service"), Row("{{service.name}}"))]);
+
+        new DocxTemplateFiller().Fill(template, PathOf("out.docx"), NoValues, [], []);
+
+        using var document = WordprocessingDocument.Open(PathOf("out.docx"), false);
+        Assert.Equal(["Service"], document.MainDocumentPart!.Document!.Body!.Descendants<TableRow>().Select(r => r.InnerText).ToList());
+    }
+
+    [Fact]
     public void Filler_removes_the_row_when_there_are_no_lines()
     {
         var template = PathOf("t.docx");

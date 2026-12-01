@@ -425,7 +425,7 @@ public sealed class InvoicingService
         string? pdf = null;
         try
         {
-            pdf = await _builder.BuildAsync(templatePath, inputs.Values, LineValues(inputs), cancellationToken);
+            pdf = await _builder.BuildAsync(templatePath, inputs.Values, LineValues(inputs), ServiceValues(inputs), cancellationToken);
             var png = _renderer.RenderFirstPage(pdf);
             lock (_previewLock)
             {
@@ -475,7 +475,7 @@ public sealed class InvoicingService
         string? pdf = null;
         try
         {
-            pdf = await _builder.BuildAsync(templatePath, inputs.Values, LineValues(inputs), cancellationToken);
+            pdf = await _builder.BuildAsync(templatePath, inputs.Values, LineValues(inputs), ServiceValues(inputs), cancellationToken);
             try
             {
                 var folder = Path.GetDirectoryName(destinationPath);
@@ -501,6 +501,7 @@ public sealed class InvoicingService
 
             invoice ??= _invoices.GetOrCreate(companyId, period);
             _invoices.MarkGenerated(invoice.Id, destinationPath, _time.GetUtcNow(), Hash(inputs, company));
+            SaveServicesCopy(_invoices.Get(companyId, period) ?? invoice, company);
             return new GenerateResult(GenerateOutcome.Generated, destinationPath, invoice.Number ?? company.NextInvoiceNumber);
         }
         catch (PdfConversionException ex)
@@ -540,7 +541,7 @@ public sealed class InvoicingService
 
         // Built-ins overridden by a placeholder are frozen with the other values; the rest are computed again from the frozen numbers.
         var overridden = _companies.GetPlaceholders(companyId)
-            .Where(d => d.Kind != PlaceholderKind.Automatic && InvoiceBuiltins.IsBuiltin(d.Alias) && !InvoiceBuiltins.IsLineMarker(d.Alias))
+            .Where(d => d.Kind != PlaceholderKind.Automatic && InvoiceBuiltins.IsBuiltin(d.Alias) && !IsRowMarker(d.Alias))
             .Select(d => d.Alias)
             .ToHashSet(StringComparer.Ordinal);
         var snapshot = new InvoiceSnapshot(
@@ -551,6 +552,7 @@ public sealed class InvoicingService
             inputs.Values.Where(p => !InvoiceBuiltins.IsBuiltin(p.Key) || overridden.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value),
             invoice.FilePath is null ? null : Path.GetFileName(invoice.FilePath),
             company.TemplateSha256);
+        SaveServicesCopy(_invoices.Get(companyId, period) ?? invoice, company);
         var toFreeze = days.Where(d => !d.Edited).Select(d => new StoredInvoiceDay(d.Date, false, d.Lines)).ToList();
         _invoices.MarkSent(invoice.Id, _time.GetUtcNow(), JsonSerializer.Serialize(snapshot), toFreeze);
         return MarkSentResult.Sent;
@@ -634,6 +636,21 @@ public sealed class InvoicingService
         var amount = InvoiceMath.Amount(minutes, rate);
 
         var definitions = draftDefinitions ?? _companies.GetPlaceholders(company.Id);
+        var context = new ScriptContext(
+            InvoiceMath.Hours(minutes),
+            minutes,
+            rate,
+            amount,
+            currency,
+            period.Key,
+            period.FirstDay,
+            period.LastDay,
+            period.FirstDay.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+            invoice?.Number,
+            lines,
+            _ => null,
+            culture,
+            company.DateFormat);
         Dictionary<string, PlaceholderResult> placeholders;
         if (frozen is not null)
         {
@@ -641,21 +658,6 @@ public sealed class InvoicingService
         }
         else
         {
-            var context = new ScriptContext(
-                InvoiceMath.Hours(minutes),
-                minutes,
-                rate,
-                amount,
-                currency,
-                period.Key,
-                period.FirstDay,
-                period.LastDay,
-                period.FirstDay.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
-                invoice?.Number,
-                lines,
-                _ => null,
-                culture,
-                company.DateFormat);
             placeholders = new Dictionary<string, PlaceholderResult>(
                 PlaceholderResolver.Resolve(definitions, context, _evaluator), StringComparer.Ordinal);
         }
@@ -663,7 +665,7 @@ public sealed class InvoicingService
         var values = InvoiceBuiltins.Create(minutes, rate, currency, company.Name, period, number, Today(), culture, company.DateFormat);
         foreach (var (alias, result) in placeholders)
         {
-            if (result.IsOk && !InvoiceBuiltins.IsLineMarker(alias))
+            if (result.IsOk && !IsRowMarker(alias))
             {
                 values[alias] = result.Value ?? string.Empty;
             }
@@ -678,7 +680,164 @@ public sealed class InvoicingService
             }
         }
 
-        return new Inputs(lines, minutes, rate, currency, placeholders, values, culture, company.DateFormat);
+        var (rawServices, rawDefaultName, defaultKind) = ResolveServices(company, invoice);
+        var serviceNames = ServiceNameResolver.Resolve(rawServices, rawDefaultName, defaultKind, values, placeholders, context, _evaluator);
+        var serviceRows = InvoiceServiceRows.Build(lines, serviceNames.Services, serviceNames.DefaultName, invoice?.ReportedMinutes);
+        return new Inputs(
+            lines, minutes, rate, currency, placeholders, values, culture, company.DateFormat,
+            serviceNames.Services, serviceNames.DefaultName, serviceRows, context, serviceNames, rawServices);
+    }
+
+    /// <summary>
+    /// Resolves the service names of the invoice of <paramref name="period"/> (the month's copy when it has one): static text with markers replaced, or script results.
+    /// A name whose script failed keeps its raw text and has an error in <see cref="ServiceNames.ByService"/> (or <see cref="ServiceNames.Default"/>).
+    /// </summary>
+    public ServiceNames ResolveServiceNames(string companyId, InvoicePeriod period)
+    {
+        var company = Require(companyId);
+        var invoice = _invoices.Get(companyId, period);
+        return BuildInputs(company, period, invoice, DaysFor(company, period, invoice), invoice?.Number ?? company.NextInvoiceNumber).ServiceNames;
+    }
+
+    /// <summary>Resolves the stored service names of the company for the current month with one synthetic line of <paramref name="sampleHours"/>.</summary>
+    public ServiceNames ResolveServiceNamesForSample(string companyId, decimal sampleHours)
+    {
+        var company = Require(companyId);
+        var inputs = BuildSampleInputs(company, sampleHours);
+        return inputs.ServiceNames;
+    }
+
+    /// <summary>
+    /// Resolves one service name draft (text or script, not saved) for the sample invoice, like <see cref="ResolveServiceNamesForSample"/>.
+    /// </summary>
+    public PlaceholderResult RenderServiceNameForSample(string companyId, decimal sampleHours, string text, PlaceholderKind kind)
+    {
+        var company = Require(companyId);
+        var inputs = BuildSampleInputs(company, sampleHours);
+        var draft = new CompanyService("draft", companyId, text, 0, false, kind);
+        return ServiceNameResolver.Resolve([draft], null, PlaceholderKind.Static, inputs.Values, inputs.Placeholders, inputs.Context, _evaluator).ByService["draft"];
+    }
+
+    /// <summary>
+    /// The services (deleted ones included) and default service name to use for <paramref name="period"/>: the month's saved copy when it has one
+    /// (plus live services that are not in it yet), otherwise the live ones.
+    /// </summary>
+    public (IReadOnlyList<CompanyService> Services, string? DefaultServiceName, PlaceholderKind DefaultServiceKind) GetServiceContext(Company company, InvoicePeriod period) =>
+        ResolveServices(company, _invoices.Get(company.Id, period));
+
+    private (IReadOnlyList<CompanyService> Services, string? DefaultServiceName, PlaceholderKind DefaultServiceKind) ResolveServices(Company company, Invoice? invoice)
+    {
+        var live = _companies.GetServices(company.Id, includeDeleted: true);
+        var copy = ParseServicesCopy(invoice?.ServicesJson);
+        if (copy is null)
+        {
+            return (live, company.DefaultServiceName, company.DefaultServiceKind);
+        }
+
+        var services = copy.Services.Select(x => new CompanyService(x.Id, company.Id, x.Name, x.SortOrder, x.IsDeleted, x.Kind)).ToList();
+        var known = services.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+        services.AddRange(live.Where(x => !known.Contains(x.Id)));
+        return (services, copy.DefaultServiceName, copy.DefaultServiceKind);
+    }
+
+    /// <summary>
+    /// Changes the name (text or script, see <paramref name="kind"/>) of a service for this month only (the month's copy; the company list is not touched).
+    /// A blank name, an unknown service or a sent month (its copy is locked) changes nothing and returns false. Without a copy yet, one is made from the live services first.
+    /// </summary>
+    /// <param name="kind">Static or script; null keeps the service's current kind.</param>
+    public bool RenameMonthService(string companyId, InvoicePeriod period, string serviceId, string name, PlaceholderKind? kind = null)
+    {
+        var company = Require(companyId);
+        var trimmed = name.Trim();
+        var invoice = _invoices.Get(companyId, period);
+        var (services, defaultName, defaultKind) = ResolveServices(company, invoice);
+        var target = services.FirstOrDefault(x => x.Id == serviceId);
+        if (invoice?.Status == InvoiceStatus.Sent || trimmed.Length == 0 || target is null)
+        {
+            return false;
+        }
+
+        var newKind = kind ?? target.Kind;
+        if (target.Name == trimmed && target.Kind == newKind)
+        {
+            return true;
+        }
+
+        var items = services
+            .Select(x => x.Id == serviceId
+                ? new InvoiceServicesCopyItem(x.Id, trimmed, x.SortOrder, x.IsDeleted, newKind)
+                : new InvoiceServicesCopyItem(x.Id, x.Name, x.SortOrder, x.IsDeleted, x.Kind))
+            .ToList();
+        SaveMonthCopy(companyId, period, invoice, new InvoiceServicesCopy(defaultName, items, defaultKind));
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the default service name (text or script) for this month only (the month's copy; the company is not touched).
+    /// A blank name or a sent month (its copy is locked) changes nothing and returns false.
+    /// </summary>
+    /// <param name="kind">Static or script; null keeps the current kind.</param>
+    public bool SetMonthDefaultServiceName(string companyId, InvoicePeriod period, string name, PlaceholderKind? kind = null)
+    {
+        var company = Require(companyId);
+        var trimmed = name.Trim();
+        var invoice = _invoices.Get(companyId, period);
+        var (services, defaultName, defaultKind) = ResolveServices(company, invoice);
+        if (invoice?.Status == InvoiceStatus.Sent || trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        var newKind = kind ?? defaultKind;
+        if ((defaultName ?? string.Empty).Trim() == trimmed && defaultKind == newKind)
+        {
+            return true;
+        }
+
+        var items = services.Select(x => new InvoiceServicesCopyItem(x.Id, x.Name, x.SortOrder, x.IsDeleted, x.Kind)).ToList();
+        SaveMonthCopy(companyId, period, invoice, new InvoiceServicesCopy(trimmed, items, newKind));
+        return true;
+    }
+
+    private void SaveMonthCopy(string companyId, InvoicePeriod period, Invoice? invoice, InvoiceServicesCopy copy) =>
+        _invoices.SetServicesJson((invoice ?? _invoices.GetOrCreate(companyId, period)).Id, JsonSerializer.Serialize(copy));
+
+    // Saves the month's copy when there is none; otherwise only adds services that are not in it yet (names already saved are kept). A sent month is never changed.
+    private void SaveServicesCopy(Invoice invoice, Company company)
+    {
+        if (invoice.Status == InvoiceStatus.Sent)
+        {
+            return;
+        }
+
+        var live = _companies.GetServices(company.Id, includeDeleted: true);
+        var copy = ParseServicesCopy(invoice.ServicesJson) ?? new InvoiceServicesCopy(company.DefaultServiceName, [], company.DefaultServiceKind);
+        var known = copy.Services.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+        var added = live.Where(x => !known.Contains(x.Id)).ToList();
+        if (invoice.ServicesJson is not null && added.Count == 0)
+        {
+            return;
+        }
+
+        copy.Services.AddRange(added.Select(x => new InvoiceServicesCopyItem(x.Id, x.Name, x.SortOrder, x.IsDeleted, x.Kind)));
+        _invoices.SetServicesJson(invoice.Id, JsonSerializer.Serialize(copy));
+    }
+
+    private static InvoiceServicesCopy? ParseServicesCopy(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<InvoiceServicesCopy>(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private List<GenerateBlockReason> Blockers(Company company, Inputs inputs, out string? templatePath)
@@ -710,20 +869,56 @@ public sealed class InvoicingService
             }
         }
 
+        // A service name used by the invoice must resolve.
+        var usedIds = inputs.Lines.Select(l => l.ServiceId).ToHashSet();
+        foreach (var service in inputs.RawServices.Where(s => usedIds.Contains(s.Id)))
+        {
+            if (inputs.ServiceNames.ByService.TryGetValue(service.Id, out var result) && !result.IsOk)
+            {
+                blocks.Add(new GenerateBlockReason(GenerateBlockKind.ServiceNameError, ServiceLabel(service.Name), result.Error, result.ErrorCode));
+            }
+        }
+
+        var usesDefault = inputs.Lines.Any(l => l.ServiceId is null || inputs.RawServices.All(s => s.Id != l.ServiceId));
+        if (usesDefault && !inputs.ServiceNames.Default.IsOk)
+        {
+            blocks.Add(new GenerateBlockReason(
+                GenerateBlockKind.ServiceNameError, null, inputs.ServiceNames.Default.Error, inputs.ServiceNames.Default.ErrorCode));
+        }
+
         return blocks;
     }
 
+    // The service name shown in a block reason: the first line of its text or script, shortened.
+    private static string ServiceLabel(string? text)
+    {
+        var line = (text ?? string.Empty).Split('\n')[0].Trim();
+        return line.Length > 40 ? line[..40] + "..." : line;
+    }
+
+    private static bool IsRowMarker(string name) => InvoiceBuiltins.IsLineMarker(name) || InvoiceBuiltins.IsServiceMarker(name);
+
     private static IReadOnlyList<IReadOnlyDictionary<string, string>> LineValues(Inputs inputs) =>
-        inputs.Lines.Select(l => (IReadOnlyDictionary<string, string>)InvoiceBuiltins.CreateLine(l, inputs.Rate, inputs.Culture, inputs.DateFormat)).ToList();
+        inputs.Lines
+            .Select(l => (IReadOnlyDictionary<string, string>)InvoiceBuiltins.CreateLine(
+                l, inputs.Rate, inputs.Culture, inputs.DateFormat, InvoiceServiceRows.NameOf(l.ServiceId, inputs.Services, inputs.DefaultServiceName)))
+            .ToList();
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, string>> ServiceValues(Inputs inputs) =>
+        inputs.ServiceRows.Select(r => (IReadOnlyDictionary<string, string>)InvoiceBuiltins.CreateService(r, inputs.Rate)).ToList();
 
     // "today" is left out so a file does not count as changed just because the day passed.
-    private static string Hash(Inputs inputs, Company company) =>
-        InvoiceInputHash.Compute(
-            inputs.Lines,
-            inputs.Values.Where(p => p.Key != InvoiceBuiltins.Today).ToDictionary(p => p.Key, p => (string?)p.Value),
-            inputs.Rate,
-            inputs.Currency,
-            company.TemplateSha256);
+    // The service rows (name and minutes) are hashed too, so renaming a service marks the file as changed.
+    private static string Hash(Inputs inputs, Company company)
+    {
+        var values = inputs.Values.Where(p => p.Key != InvoiceBuiltins.Today).ToDictionary(p => p.Key, p => (string?)p.Value);
+        for (var i = 0; i < inputs.ServiceRows.Count; i++)
+        {
+            values[$"~service.{i}"] = $"{inputs.ServiceRows[i].Name}|{inputs.ServiceRows[i].Minutes}";
+        }
+
+        return InvoiceInputHash.Compute(inputs.Lines, values, inputs.Rate, inputs.Currency, company.TemplateSha256);
+    }
 
     private static InvoiceSnapshot? ParseSnapshot(string? json)
     {
@@ -750,5 +945,11 @@ public sealed class InvoicingService
         IReadOnlyDictionary<string, PlaceholderResult> Placeholders,
         Dictionary<string, string> Values,
         System.Globalization.CultureInfo Culture,
-        string? DateFormat);
+        string? DateFormat,
+        IReadOnlyList<CompanyService> Services,
+        string? DefaultServiceName,
+        IReadOnlyList<InvoiceServiceRow> ServiceRows,
+        ScriptContext Context,
+        ServiceNames ServiceNames,
+        IReadOnlyList<CompanyService> RawServices);
 }

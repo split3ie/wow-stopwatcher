@@ -396,6 +396,330 @@ public sealed class InvoicingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Renaming_a_service_after_generation_does_not_change_the_input_hash()
+    {
+        UseTemplate("{{hours}}");
+        _companies.AddService(new CompanyService("s1", CompanyId, "Testing", 0));
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(InvoiceLineEditor.SetNote(lines, 0, "work"), 0, "s1"));
+        await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "o", "a.pdf"), CancellationToken.None);
+
+        _companies.RenameService("s1", "QA");
+
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false));
+    }
+
+    private static readonly InvoicePeriod October = InvoicePeriod.From(new DateOnly(2026, 10, 5));
+
+    private void SetupServices()
+    {
+        _companies.AddService(new CompanyService("s1", CompanyId, "Testing", 0));
+        _companies.AddService(new CompanyService("s2", CompanyId, "Support", 1));
+        _companies.Update(_companies.Get(CompanyId)! with { DefaultServiceName = "General" });
+    }
+
+    private void ChangeServices()
+    {
+        _companies.RenameService("s1", "QA");
+        _companies.DeleteService("s2");
+        _companies.Update(_companies.Get(CompanyId)! with { DefaultServiceName = "Misc" });
+    }
+
+    private async Task GenerateNovemberAsync(string file = "a.pdf")
+    {
+        UseTemplate("{{hours}}");
+        Allocate(Nov2);
+        var result = await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "o", file), CancellationToken.None);
+        Assert.Equal(GenerateOutcome.Generated, result.Outcome);
+    }
+
+    [Fact]
+    public async Task A_generated_month_keeps_its_saved_service_names_and_default_name()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+
+        ChangeServices();
+
+        var company = _companies.Get(CompanyId)!;
+        var (services, defaultName, _) = _service.GetServiceContext(company, November);
+        Assert.Equal("General", defaultName);
+        Assert.Equal(["Testing", "Support"], services.Select(s => s.Name));
+        Assert.All(services, s => Assert.False(s.IsDeleted));
+
+        // Regenerating keeps the saved names and does not count as a change.
+        var again = await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "o", "b.pdf"), CancellationToken.None);
+        Assert.Equal(GenerateOutcome.Generated, again.Outcome);
+        Assert.Equal("General", _service.GetServiceContext(company, November).DefaultServiceName);
+        Assert.Equal("Testing", _service.GetServiceContext(company, November).Services.First(x => x.Id == "s1").Name);
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false));
+    }
+
+    [Fact]
+    public async Task A_month_that_was_never_generated_uses_the_live_services()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+        ChangeServices();
+
+        var (services, defaultName, _) = _service.GetServiceContext(_companies.Get(CompanyId)!, October);
+
+        Assert.Equal("Misc", defaultName);
+        Assert.Equal("QA", services.First(s => s.Id == "s1").Name);
+        Assert.True(services.First(s => s.Id == "s2").IsDeleted);
+    }
+
+    [Fact]
+    public async Task A_service_added_after_generation_is_used_and_added_to_the_copy_on_regeneration()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+        _companies.AddService(new CompanyService("s3", CompanyId, "Design", 2));
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(lines, 0, "s3"));
+
+        Assert.Equal("Design", _service.GetServiceContext(_companies.Get(CompanyId)!, November).Services.First(x => x.Id == "s3").Name);
+
+        await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "o", "b.pdf"), CancellationToken.None);
+        _companies.RenameService("s3", "UX");
+
+        var services = _service.GetServiceContext(_companies.Get(CompanyId)!, November).Services;
+        Assert.Equal("Design", services.First(x => x.Id == "s3").Name);
+        Assert.Equal("Testing", services.First(x => x.Id == "s1").Name);
+    }
+
+    [Fact]
+    public async Task A_sent_month_stays_frozen()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false));
+
+        ChangeServices();
+        _companies.AddService(new CompanyService("s3", CompanyId, "Design", 2));
+
+        var (services, defaultName, _) = _service.GetServiceContext(_companies.Get(CompanyId)!, November);
+        Assert.Equal("General", defaultName);
+        Assert.Equal("Testing", services.First(x => x.Id == "s1").Name);
+        Assert.Equal("Support", services.First(x => x.Id == "s2").Name);
+        Assert.False(services.First(x => x.Id == "s2").IsDeleted);
+    }
+
+    [Fact]
+    public void Marking_sent_saves_the_copy_when_the_month_was_not_generated()
+    {
+        SetupServices();
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false));
+
+        ChangeServices();
+
+        var (services, defaultName, _) = _service.GetServiceContext(_companies.Get(CompanyId)!, November);
+        Assert.Equal("General", defaultName);
+        Assert.Equal(["Testing", "Support"], services.Select(x => x.Name));
+    }
+
+    [Fact]
+    public void A_sent_invoice_without_a_copy_uses_the_live_services()
+    {
+        SetupServices();
+        var invoice = _invoices.GetOrCreate(CompanyId, October);
+        _invoices.MarkSent(invoice.Id, Utc(2026, 11, 1, 0), "{\"Rate\":60,\"Currency\":\"EUR\",\"Minutes\":60,\"Amount\":60,\"Values\":{},\"FileName\":null,\"TemplateSha256\":null}", []);
+        ChangeServices();
+
+        var (services, defaultName, _) = _service.GetServiceContext(_companies.Get(CompanyId)!, October);
+        Assert.Equal("Misc", defaultName);
+        Assert.Equal("QA", services.First(s => s.Id == "s1").Name);
+    }
+
+    [Fact]
+    public async Task Renaming_a_service_in_a_month_changes_only_that_month()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+        var company = _companies.Get(CompanyId)!;
+
+        Assert.True(_service.RenameMonthService(CompanyId, November, "s1", "  Quality  "));
+
+        Assert.Equal("Quality", _service.GetServiceContext(company, November).Services.First(x => x.Id == "s1").Name);
+        Assert.Equal("Support", _service.GetServiceContext(company, November).Services.First(x => x.Id == "s2").Name);
+        Assert.Equal("Testing", _service.GetServiceContext(company, October).Services.First(x => x.Id == "s1").Name);
+        Assert.Equal("Testing", _companies.GetServices(CompanyId, includeDeleted: true).First(x => x.Id == "s1").Name);
+    }
+
+    [Fact]
+    public void Renaming_a_service_creates_the_copy_when_the_month_has_none()
+    {
+        SetupServices();
+        Assert.Null(_invoices.Get(CompanyId, November));
+
+        Assert.True(_service.RenameMonthService(CompanyId, November, "s1", "Quality"));
+        _companies.RenameService("s2", "Later");
+
+        var (services, defaultName, _) = _service.GetServiceContext(_companies.Get(CompanyId)!, November);
+        Assert.Equal("Quality", services.First(x => x.Id == "s1").Name);
+        Assert.Equal("Support", services.First(x => x.Id == "s2").Name);
+        Assert.Equal("General", defaultName);
+    }
+
+    [Fact]
+    public async Task A_blank_or_unknown_service_name_is_ignored()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+
+        Assert.False(_service.RenameMonthService(CompanyId, November, "s1", "   "));
+        Assert.False(_service.RenameMonthService(CompanyId, November, "nope", "X"));
+        Assert.False(_service.SetMonthDefaultServiceName(CompanyId, November, " "));
+
+        var (services, defaultName, _) = _service.GetServiceContext(_companies.Get(CompanyId)!, November);
+        Assert.Equal("Testing", services.First(x => x.Id == "s1").Name);
+        Assert.Equal("General", defaultName);
+    }
+
+    [Fact]
+    public async Task The_default_service_name_is_set_per_month()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+
+        Assert.True(_service.SetMonthDefaultServiceName(CompanyId, November, " Consulting "));
+
+        var company = _companies.Get(CompanyId)!;
+        Assert.Equal("Consulting", _service.GetServiceContext(company, November).DefaultServiceName);
+        Assert.Equal("General", _service.GetServiceContext(company, October).DefaultServiceName);
+        Assert.Equal("General", company.DefaultServiceName);
+    }
+
+    [Fact]
+    public async Task A_rename_marks_a_generated_month_as_changed()
+    {
+        SetupServices();
+        UseTemplate("{{hours}}");
+        Allocate(Nov2);
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(lines, 0, "s1"));
+        await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "o", "a.pdf"), CancellationToken.None);
+
+        _service.RenameMonthService(CompanyId, November, "s1", "Quality");
+
+        Assert.Equal(MarkSentResult.ChangedSinceGeneration, _service.MarkSent(CompanyId, November, confirmChanged: false));
+    }
+
+    [Fact]
+    public async Task A_sent_month_refuses_service_name_changes()
+    {
+        SetupServices();
+        UseTemplate("{{hours}}");
+        Allocate(Nov2);
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(lines, 0, "s1"));
+        await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "o", "a.pdf"), CancellationToken.None);
+        Assert.Equal(MarkSentResult.Sent, _service.MarkSent(CompanyId, November, confirmChanged: false));
+
+        Assert.False(_service.RenameMonthService(CompanyId, November, "s1", "Quality"));
+        Assert.False(_service.RenameMonthService(CompanyId, November, "s1", "return 'x'", PlaceholderKind.Script));
+        Assert.False(_service.SetMonthDefaultServiceName(CompanyId, November, "Consulting"));
+
+        var (services, defaultName, defaultKind) = _service.GetServiceContext(_companies.Get(CompanyId)!, November);
+        Assert.Equal("Testing", services.First(x => x.Id == "s1").Name);
+        Assert.Equal(PlaceholderKind.Static, services.First(x => x.Id == "s1").Kind);
+        Assert.Equal("General", defaultName);
+        Assert.Equal(PlaceholderKind.Static, defaultKind);
+    }
+
+    [Fact]
+    public async Task A_month_service_can_become_a_script_and_keeps_its_kind_in_the_copy()
+    {
+        SetupServices();
+        await GenerateNovemberAsync();
+
+        Assert.True(_service.RenameMonthService(CompanyId, November, "s1", "return 'Quality'", PlaceholderKind.Script));
+        Assert.True(_service.SetMonthDefaultServiceName(CompanyId, November, "return 'Consulting'", PlaceholderKind.Script));
+        _companies.RenameService("s2", "Later");
+
+        var company = _companies.Get(CompanyId)!;
+        var (services, defaultName, defaultKind) = _service.GetServiceContext(company, November);
+        Assert.Equal(PlaceholderKind.Script, services.First(x => x.Id == "s1").Kind);
+        Assert.Equal(PlaceholderKind.Static, services.First(x => x.Id == "s2").Kind);
+        Assert.Equal("return 'Consulting'", defaultName);
+        Assert.Equal(PlaceholderKind.Script, defaultKind);
+
+        var names = _service.ResolveServiceNames(CompanyId, November);
+        Assert.Equal("Quality", names.Services.First(x => x.Id == "s1").Name);
+        Assert.Equal("Consulting", names.DefaultName);
+        Assert.Equal(PlaceholderKind.Static, _service.GetServiceContext(company, October).Services.First(x => x.Id == "s1").Kind);
+    }
+
+    [Fact]
+    public void A_copy_saved_before_service_kinds_existed_reads_as_static()
+    {
+        SetupServices();
+        var invoice = _invoices.GetOrCreate(CompanyId, November);
+        _invoices.SetServicesJson(invoice.Id, "{\"DefaultServiceName\":\"Old\",\"Services\":[{\"Id\":\"s1\",\"Name\":\"Legacy\",\"SortOrder\":0,\"IsDeleted\":false}]}");
+
+        var (services, defaultName, defaultKind) = _service.GetServiceContext(_companies.Get(CompanyId)!, November);
+
+        Assert.Equal("Old", defaultName);
+        Assert.Equal(PlaceholderKind.Static, defaultKind);
+        Assert.Equal(("Legacy", PlaceholderKind.Static), (services.First(x => x.Id == "s1").Name, services.First(x => x.Id == "s1").Kind));
+    }
+
+    [Fact]
+    public void Service_names_resolve_static_markers_and_scripts_that_read_placeholders()
+    {
+        _companies.Placeholders[CompanyId] = [new PlaceholderDefinition(1, CompanyId, "client", PlaceholderKind.Static, "Acme", false, 0)];
+        _companies.AddService(new CompanyService("s1", CompanyId, "Work for {{client}} in {{period.month}} {{nope}}", 0));
+        _companies.AddService(new CompanyService("s2", CompanyId, "return ph('client') + '!'", 1, false, PlaceholderKind.Script));
+        _companies.Update(_companies.Get(CompanyId)! with { DefaultServiceName = "{{company.name}} general" });
+
+        var names = _service.ResolveServiceNames(CompanyId, November);
+
+        Assert.Equal(["Work for Acme in 2026-11 {{nope}}", "Acme!"], names.Services.Select(x => x.Name));
+        Assert.Equal("ACME general", names.DefaultName);
+        Assert.All(names.ByService.Values, r => Assert.True(r.IsOk));
+    }
+
+    [Fact]
+    public async Task Generation_is_blocked_by_a_service_name_script_error_of_a_used_service()
+    {
+        UseTemplate("{{hours}}");
+        _companies.AddService(new CompanyService("s1", CompanyId, "throw new Error('nope')", 0, false, PlaceholderKind.Script));
+        _companies.AddService(new CompanyService("s2", CompanyId, "return (", 1, false, PlaceholderKind.Script));
+        Allocate(Nov2);
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(lines, 0, "s1"));
+
+        var result = await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "out", "inv.pdf"), CancellationToken.None);
+
+        Assert.Equal(GenerateOutcome.Blocked, result.Outcome);
+        var block = Assert.Single(result.Blocks!);
+        Assert.Equal(GenerateBlockKind.ServiceNameError, block.Kind);
+        Assert.Equal("throw new Error('nope')", block.Alias);
+        Assert.Equal(ScriptErrorCode.Runtime, block.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Generation_is_blocked_by_a_default_service_name_script_error_when_lines_use_the_default()
+    {
+        UseTemplate("{{hours}}");
+        _companies.Update(_companies.Get(CompanyId)! with { DefaultServiceName = "return (", DefaultServiceKind = PlaceholderKind.Script });
+        Allocate(Nov2);
+
+        var result = await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "out", "inv.pdf"), CancellationToken.None);
+
+        Assert.Equal(GenerateOutcome.Blocked, result.Outcome);
+        var block = Assert.Single(result.Blocks!);
+        Assert.Equal(GenerateBlockKind.ServiceNameError, block.Kind);
+        Assert.Null(block.Alias);
+        Assert.Equal(ScriptErrorCode.Syntax, block.ErrorCode);
+    }
+
+    [Fact]
+    public void A_service_name_draft_renders_for_the_sample_invoice()
+    {
+        var ok = _service.RenderServiceNameForSample(CompanyId, 2m, "return period.name", PlaceholderKind.Script);
+        var bad = _service.RenderServiceNameForSample(CompanyId, 2m, "return (", PlaceholderKind.Script);
+
+        Assert.True(ok.IsOk);
+        Assert.False(bad.IsOk);
+    }
+
+    [Fact]
     public async Task Only_noted_lines_reach_the_file_values_and_hash()
     {
         UseTemplate("{{hours}}");
