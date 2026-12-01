@@ -433,6 +433,97 @@ public class InvoicingRepositoryTests
     }
 
     [Fact]
+    public void MarkPaid_StoresThePaidTimeAndMarkUnpaidGoesBackToSent()
+    {
+        var (db, companies, invoices) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a"));
+            var invoice = invoices.GetOrCreate("a", new InvoicePeriod(2026, 11));
+            var sent = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
+            var paid = sent.AddDays(3);
+            invoices.MarkSent(invoice.Id, sent, "{\"x\":1}", []);
+
+            invoices.MarkPaid(invoice.Id, paid);
+
+            var after = invoices.Get("a", new InvoicePeriod(2026, 11))!;
+            Assert.Equal(InvoiceStatus.Paid, after.Status);
+            Assert.Equal(paid, after.PaidUtc);
+            Assert.Equal(sent, after.SentUtc);
+            Assert.Equal("{\"x\":1}", after.SnapshotJson);
+
+            invoices.MarkUnpaid(invoice.Id);
+
+            after = invoices.Get("a", new InvoicePeriod(2026, 11))!;
+            Assert.Equal(InvoiceStatus.Sent, after.Status);
+            Assert.Null(after.PaidUtc);
+            Assert.Equal(sent, after.SentUtc);
+            Assert.Equal(1, after.Number);
+        }
+    }
+
+    [Fact]
+    public void Migration_V18ToV19_KeepsInvoicesWithTheirDataAndAllowsPaid()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "wowstopwatcher-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "v18.db");
+        try
+        {
+            using (var created = new TempDatabase())
+            {
+                File.Copy(created.Database.Path, path);
+            }
+
+            using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    PRAGMA foreign_keys = OFF;
+                    DROP TABLE invoices;
+                    CREATE TABLE invoices (
+                        id INTEGER PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id), year INTEGER NOT NULL,
+                        month INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending','sent')), number INTEGER NULL, file_path TEXT NULL,
+                        generated_utc INTEGER NULL, generated_input_hash TEXT NULL, sent_utc INTEGER NULL, snapshot_json TEXT NULL,
+                        reported_minutes INTEGER NULL CHECK (reported_minutes > 0), services_json TEXT NULL,
+                        UNIQUE (company_id, year, month));
+                    INSERT INTO companies (id, name, color, sort_order, file_name_pattern, created_utc) VALUES ('a', 'ACME', '#2F6FEB', 0, 'x', 1000);
+                    INSERT INTO invoices (id, company_id, year, month, status, number, sent_utc, snapshot_json, reported_minutes, services_json)
+                        VALUES (1, 'a', 2026, 10, 'sent', 7, 5000, '{}', 90, '{"s":1}');
+                    INSERT INTO invoices (id, company_id, year, month, status) VALUES (2, 'a', 2026, 11, 'pending');
+                    INSERT INTO invoice_days (invoice_id, local_date, edited) VALUES (1, '2026-10-03', 1);
+                    INSERT INTO invoice_lines (invoice_id, local_date, minutes, note, sort_order) VALUES (1, '2026-10-03', 30, 'x', 0);
+                    PRAGMA user_version = 18;
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var database = new SqliteDatabase(path);
+
+            Assert.Equal(SqliteDatabase.LatestSchemaVersion, database.GetSchemaVersion());
+            var invoices = new SqliteInvoiceRepository(database);
+            var october = invoices.Get("a", new InvoicePeriod(2026, 10))!;
+            Assert.Equal(InvoiceStatus.Sent, october.Status);
+            Assert.Equal(7, october.Number);
+            Assert.Equal(90, october.ReportedMinutes);
+            Assert.Equal("{\"s\":1}", october.ServicesJson);
+            Assert.Null(october.PaidUtc);
+            Assert.Equal(InvoiceStatus.Pending, invoices.Get("a", new InvoicePeriod(2026, 11))!.Status);
+            Assert.Equal("x", invoices.GetStoredDays(1).Single().Lines.Single().Note);
+
+            invoices.MarkPaid(1, DateTimeOffset.FromUnixTimeMilliseconds(9000));
+
+            Assert.Equal(InvoiceStatus.Paid, invoices.Get("a", new InvoicePeriod(2026, 10))!.Status);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ReportedMinutes_RoundTripAndSurviveMarkPending()
     {
         var (db, companies, invoices) = Setup();
@@ -521,7 +612,7 @@ public class InvoicingRepositoryTests
                         rate TEXT NOT NULL DEFAULT '0', currency TEXT NOT NULL DEFAULT 'USD', template_file TEXT NULL, template_name TEXT NULL,
                         template_sha256 TEXT NULL, file_name_pattern TEXT NOT NULL, ask_destination INTEGER NOT NULL DEFAULT 1, output_folder TEXT NULL,
                         next_invoice_number INTEGER NOT NULL DEFAULT 1, created_utc INTEGER NOT NULL, deleted_utc INTEGER NULL);
-                    CREATE TABLE invoices (id INTEGER PRIMARY KEY);
+                    CREATE TABLE invoices (id INTEGER PRIMARY KEY, company_id TEXT NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL, status TEXT NOT NULL, number INTEGER NULL, file_path TEXT NULL, generated_utc INTEGER NULL, generated_input_hash TEXT NULL, sent_utc INTEGER NULL, snapshot_json TEXT NULL);
                     CREATE TABLE invoice_lines (id INTEGER PRIMARY KEY);
                     INSERT INTO companies (id, name, color, sort_order, rate, currency, file_name_pattern, created_utc)
                         VALUES ('c', 'ACME', '#2F6FEB', 0, '12.5', 'EUR', 'x', 1000);
@@ -571,7 +662,7 @@ public class InvoicingRepositoryTests
         {
             using (var created = new TempDatabase())
             {
-                Assert.Equal(18, SqliteDatabase.LatestSchemaVersion);
+                Assert.Equal(19, SqliteDatabase.LatestSchemaVersion);
                 File.Copy(created.Database.Path, path);
             }
 
@@ -814,7 +905,7 @@ public class InvoicingRepositoryTests
 
             var database = new SqliteDatabase(path);
 
-            Assert.Equal(18, database.GetSchemaVersion());
+            Assert.Equal(SqliteDatabase.LatestSchemaVersion, database.GetSchemaVersion());
             var companies = new SqliteCompanyRepository(database);
             var company = companies.Get("a")!;
             Assert.Equal("General", company.DefaultServiceName);

@@ -15,7 +15,7 @@ namespace WowStopwatcher.Data;
 public sealed class SqliteDatabase
 {
     /// <summary>Current schema version.</summary>
-    public const int LatestSchemaVersion = 18;
+    public const int LatestSchemaVersion = 19;
 
     private readonly DatabaseKey? _key;
 
@@ -527,6 +527,36 @@ public sealed class SqliteDatabase
             Execute(connection, "ALTER TABLE companies ADD COLUMN default_service_kind TEXT NOT NULL DEFAULT 'static';", transaction);
             Execute(connection, "PRAGMA user_version = 18;", transaction);
             transaction.Commit();
+            version = 18;
+        }
+
+        if (version < 19)
+        {
+            // Invoice status 'paid' and its time. SQLite cannot change a CHECK constraint, so invoices is rebuilt (the documented way:
+            // foreign keys off outside the transaction, so the dropped table does not cascade into days and lines).
+            Execute(connection, "PRAGMA foreign_keys = OFF;");
+            try
+            {
+                using var transaction = connection.BeginTransaction();
+                Execute(connection, """
+                    CREATE TABLE invoices_new (
+                        id INTEGER PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id), year INTEGER NOT NULL,
+                        month INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending','sent','paid')), number INTEGER NULL, file_path TEXT NULL,
+                        generated_utc INTEGER NULL, generated_input_hash TEXT NULL, sent_utc INTEGER NULL, snapshot_json TEXT NULL,
+                        reported_minutes INTEGER NULL CHECK (reported_minutes > 0), services_json TEXT NULL, paid_utc INTEGER NULL,
+                        UNIQUE (company_id, year, month));
+                    INSERT INTO invoices_new (id, company_id, year, month, status, number, file_path, generated_utc, generated_input_hash, sent_utc, snapshot_json, reported_minutes, services_json)
+                        SELECT id, company_id, year, month, status, number, file_path, generated_utc, generated_input_hash, sent_utc, snapshot_json, reported_minutes, services_json FROM invoices;
+                    DROP TABLE invoices;
+                    ALTER TABLE invoices_new RENAME TO invoices;
+                    """, transaction);
+                Execute(connection, "PRAGMA user_version = 19;", transaction);
+                transaction.Commit();
+            }
+            finally
+            {
+                Execute(connection, "PRAGMA foreign_keys = ON;");
+            }
         }
     }
 

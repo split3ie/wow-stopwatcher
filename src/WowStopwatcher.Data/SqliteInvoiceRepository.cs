@@ -7,7 +7,7 @@ namespace WowStopwatcher.Data;
 /// <summary>SQLite implementation of <see cref="IInvoiceRepository"/>. Times are unix milliseconds (UTC); dates are yyyy-MM-dd.</summary>
 public sealed class SqliteInvoiceRepository(SqliteDatabase database) : IInvoiceRepository
 {
-    private const string Columns = "id, company_id, year, month, status, number, file_path, generated_utc, generated_input_hash, sent_utc, snapshot_json, reported_minutes, services_json";
+    private const string Columns = "id, company_id, year, month, status, number, file_path, generated_utc, generated_input_hash, sent_utc, snapshot_json, reported_minutes, services_json, paid_utc";
 
     private const string DateFormat = "yyyy-MM-dd";
 
@@ -279,12 +279,37 @@ public sealed class SqliteInvoiceRepository(SqliteDatabase database) : IInvoiceR
         using (var update = connection.CreateCommand())
         {
             update.Transaction = transaction;
-            update.CommandText = "UPDATE invoices SET status = 'pending', sent_utc = NULL, snapshot_json = NULL WHERE id = $i";
+            update.CommandText = "UPDATE invoices SET status = 'pending', sent_utc = NULL, paid_utc = NULL, snapshot_json = NULL WHERE id = $i";
             update.Parameters.AddWithValue("$i", invoiceId);
             update.ExecuteNonQuery();
         }
 
         transaction.Commit();
+    }
+
+    public void MarkPaid(long invoiceId, DateTimeOffset paidUtc)
+    {
+        using var connection = database.OpenConnection();
+        using var update = connection.CreateCommand();
+        update.CommandText = "UPDATE invoices SET status = 'paid', paid_utc = $p WHERE id = $i";
+        update.Parameters.AddWithValue("$p", paidUtc.ToUnixTimeMilliseconds());
+        update.Parameters.AddWithValue("$i", invoiceId);
+        if (update.ExecuteNonQuery() == 0)
+        {
+            throw new InvalidOperationException($"Invoice {invoiceId} does not exist.");
+        }
+    }
+
+    public void MarkUnpaid(long invoiceId)
+    {
+        using var connection = database.OpenConnection();
+        using var update = connection.CreateCommand();
+        update.CommandText = "UPDATE invoices SET status = 'sent', paid_utc = NULL WHERE id = $i";
+        update.Parameters.AddWithValue("$i", invoiceId);
+        if (update.ExecuteNonQuery() == 0)
+        {
+            throw new InvalidOperationException($"Invoice {invoiceId} does not exist.");
+        }
     }
 
     public void SetServicesJson(long invoiceId, string servicesJson)
@@ -405,7 +430,7 @@ public sealed class SqliteInvoiceRepository(SqliteDatabase database) : IInvoiceR
         r.GetInt64(0),
         r.GetString(1),
         new InvoicePeriod(r.GetInt32(2), r.GetInt32(3)),
-        r.GetString(4) == "sent" ? InvoiceStatus.Sent : InvoiceStatus.Pending,
+        r.GetString(4) switch { "sent" => InvoiceStatus.Sent, "paid" => InvoiceStatus.Paid, _ => InvoiceStatus.Pending },
         r.IsDBNull(5) ? null : r.GetInt32(5),
         r.IsDBNull(6) ? null : r.GetString(6),
         r.IsDBNull(7) ? null : DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(7)),
@@ -413,7 +438,8 @@ public sealed class SqliteInvoiceRepository(SqliteDatabase database) : IInvoiceR
         r.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(9)),
         r.IsDBNull(10) ? null : r.GetString(10),
         r.IsDBNull(11) ? null : r.GetInt32(11),
-        r.IsDBNull(12) ? null : r.GetString(12));
+        r.IsDBNull(12) ? null : r.GetString(12),
+        r.IsDBNull(13) ? null : DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(13)));
 
     private static DateOnly ParseDate(string text) => DateOnly.ParseExact(text, DateFormat, CultureInfo.InvariantCulture);
 }

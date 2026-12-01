@@ -101,6 +101,40 @@ public sealed class InvoicingViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sent_row_can_be_marked_paid_and_unpaid_and_a_paid_row_cannot_be_made_pending()
+    {
+        UseTemplate("c1");
+        AllocateAll();
+        var vm = CreateViewModel();
+        vm.Invoices!.Rows[0].ToggleSentCommand.Execute(null);
+        var row = vm.Invoices.Rows[0];
+        Assert.True(row.IsSent);
+        Assert.False(row.HasPaidDate);
+        Assert.Equal(string.Empty, row.PaidDateText);
+        Assert.Equal("Mark as paid", row.PaidText);
+
+        row.TogglePaidCommand.Execute(null);
+
+        row = vm.Invoices.Rows[0];
+        Assert.True(row.IsPaid);
+        Assert.True(row.IsFrozen);
+        Assert.Equal("Paid", row.StatusText);
+        Assert.True(row.HasPaidDate);
+        Assert.StartsWith("Paid on ", row.PaidDateText);
+        Assert.Equal("Mark as unpaid", row.PaidText);
+        Assert.False(row.GenerateCommand.CanExecute(null));
+        Assert.False(row.SetReportedCommand.CanExecute(null));
+        row.ToggleSentCommand.Execute(null);
+        Assert.Equal(InvoiceStatus.Paid, _invoices.Get("c1", November)!.Status);
+
+        row.TogglePaidCommand.Execute(null);
+
+        Assert.Equal(InvoiceStatus.Sent, _invoices.Get("c1", November)!.Status);
+        Assert.True(vm.Invoices.Rows[0].IsSent);
+        await WaitUntilAsync(() => !vm.Placeholders!.IsBusy);
+    }
+
+    [Fact]
     public async Task Copying_a_built_in_name_puts_its_marker_on_the_clipboard()
     {
         var vm = CreateViewModel();
@@ -296,6 +330,52 @@ public sealed class InvoicingViewModelTests : IDisposable
         Assert.Single(vm.MonthIncome.Items);
         Assert.False(vm.MonthIncome.HasTotal);
         Assert.True(vm.MonthIncome.HasHint);
+    }
+
+    [Fact]
+    public async Task A_row_in_another_currency_shows_the_usd_amount_and_masks_it_while_amounts_are_hidden()
+    {
+        AllocateAll();
+        var vm = CreateViewModel();
+        var row = vm.Invoices!.Rows[0];
+        await WaitUntilAsync(() => row.HasUsd);
+
+        Assert.True(vm.AmountsHidden);
+        Assert.Contains(MoneyMask.Mask, row.UsdText);
+        Assert.DoesNotContain("180", row.UsdText);
+
+        vm.ToggleAmountsCommand.Execute(null);
+
+        Assert.StartsWith("≈ ", row.UsdText);
+        Assert.Contains("180", row.UsdText);
+        Assert.Contains("USD", row.UsdText);
+        Assert.Contains("90", row.AmountText);
+    }
+
+    [Fact]
+    public async Task A_usd_row_has_no_usd_line()
+    {
+        AllocateAll();
+        _companies.Update(_companies.Get("c1")! with { Currency = "usd" });
+        var vm = CreateViewModel();
+        await WaitUntilAsync(() => vm.MonthIncome.HasHint);
+
+        Assert.False(vm.Invoices!.Rows[0].HasUsd);
+        Assert.Equal(string.Empty, vm.Invoices.Rows[0].UsdText);
+    }
+
+    [Fact]
+    public async Task A_row_has_no_usd_line_without_rates_or_without_a_rate_for_its_currency()
+    {
+        AllocateAll();
+        var withoutRates = CreateViewModel(new StubRates { Rates = null });
+        await WaitUntilAsync(() => withoutRates.MonthIncome.HasHint);
+        Assert.False(withoutRates.Invoices!.Rows[0].HasUsd);
+
+        var otherCurrency = CreateViewModel(new StubRates { Rates = new([new("CAD", 1.5m)], new DateTimeOffset(2026, 11, 15, 11, 0, 0, TimeSpan.Zero)) });
+        await WaitUntilAsync(() => otherCurrency.MonthIncome.HasNoRate);
+        Assert.False(otherCurrency.Invoices!.Rows[0].HasUsd);
+        Assert.Equal(string.Empty, otherCurrency.Invoices.Rows[0].UsdText);
     }
 
     [Fact]

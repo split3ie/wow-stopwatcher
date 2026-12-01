@@ -12,15 +12,63 @@ public sealed partial class InvoicesViewModel : ObservableObject
     private readonly string _companyId;
     private readonly Action<InvoicePeriod> _showDetails;
     private readonly Action? _numberChanged;
+    private readonly IExchangeRateService _rates;
+    private readonly CancellationTokenSource _cancel = new();
+    private int _version;
 
-    internal InvoicesViewModel(InvoicingDependencies dependencies, string companyId, bool amountsHidden, Action<InvoicePeriod> showDetails, Action? numberChanged = null)
+    internal InvoicesViewModel(
+        InvoicingDependencies dependencies,
+        IExchangeRateService rates,
+        string companyId,
+        bool amountsHidden,
+        Action<InvoicePeriod> showDetails,
+        Action? numberChanged = null)
     {
         _numberChanged = numberChanged;
         _d = dependencies;
+        _rates = rates;
         _companyId = companyId;
         _amountsHidden = amountsHidden;
         _showDetails = showDetails;
         Refresh();
+        _ = LoadRatesAsync(++_version, _cancel.Token);
+    }
+
+    /// <summary>Today's rates for the USD line under the amounts; null until loaded or when unavailable.</summary>
+    internal ExchangeRates? LoadedRates { get; private set; }
+
+    /// <summary>Stops a rates request that is still running.</summary>
+    internal void Cancel()
+    {
+        _version++;
+        _cancel.Cancel();
+    }
+
+    private async Task LoadRatesAsync(int version, CancellationToken cancellationToken)
+    {
+        ExchangeRates? rates;
+        try
+        {
+            rates = await Task.Run(() => _rates.GetRatesAsync(cancellationToken), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        _d.Dispatcher.Post(() =>
+        {
+            if (version != _version)
+            {
+                return;
+            }
+
+            LoadedRates = rates;
+            foreach (var row in Rows)
+            {
+                row.RefreshUsd();
+            }
+        });
     }
 
     public ObservableCollection<InvoiceRowViewModel> Rows { get; } = [];
@@ -51,6 +99,8 @@ public sealed partial class InvoicesViewModel : ObservableObject
     }
 
     internal void SetAmountsHidden(bool hidden) => AmountsHidden = hidden;
+
+    internal string FormatDate(DateTimeOffset utc) => _d.Service.FormatLocalDate(utc);
 
     /// <summary>Reads the months again.</summary>
     public void Refresh()
@@ -113,7 +163,7 @@ public sealed partial class InvoicesViewModel : ObservableObject
         }
         else
         {
-            Report(Loc.T(row.IsSent ? "invoicing.details.error.sent" : "invoicing.details.error.failed"), true);
+            Report(Loc.T(row.IsFrozen ? "invoicing.details.error.sent" : "invoicing.details.error.failed"), true);
         }
 
         Refresh();
@@ -231,6 +281,11 @@ public sealed partial class InvoicesViewModel : ObservableObject
     /// <summary>Marks the invoice as sent (asking first when it changed since the file was made) or as pending again.</summary>
     internal void ToggleSent(InvoiceRowViewModel row)
     {
+        if (row.IsPaid)
+        {
+            return;
+        }
+
         if (row.IsSent)
         {
             if (_d.Service.MarkPending(_companyId, row.Period))
@@ -243,6 +298,24 @@ public sealed partial class InvoicesViewModel : ObservableObject
         }
 
         MarkSent(row, confirmChanged: false);
+    }
+
+    /// <summary>Marks a sent invoice as paid, or a paid one as sent again.</summary>
+    internal void TogglePaid(InvoiceRowViewModel row)
+    {
+        if (row.IsPaid)
+        {
+            if (_d.Service.MarkUnpaid(_companyId, row.Period))
+            {
+                Report(Loc.T("invoicing.mark.unpaidDone"), false);
+            }
+        }
+        else if (row.IsSent && _d.Service.MarkPaid(_companyId, row.Period))
+        {
+            Report(Loc.T("invoicing.mark.paidDone"), false);
+        }
+
+        Refresh();
     }
 
     private void MarkSent(InvoiceRowViewModel row, bool confirmChanged)

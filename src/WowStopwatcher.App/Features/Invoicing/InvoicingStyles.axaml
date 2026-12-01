@@ -244,6 +244,12 @@
   <Style Selector="Border.pill.sent > TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource AccentStrongBrush}" />
   </Style>
+  <Style Selector="Border.pill.paid">
+    <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}" />
+  </Style>
+  <Style Selector="Border.pill.paid > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}" />
+  </Style>
   <Style Selector="Border.pill.inProgress">
     <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
     <Setter Property="Padding" Value="8,1" />

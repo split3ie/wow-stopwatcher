@@ -11,4 +11,7 @@ public enum InvoiceMonthStatus
 
     /// <summary>Marked as sent; frozen.</summary>
     Sent,
+
+    /// <summary>Marked as paid; frozen like sent.</summary>
+    Paid,
 }

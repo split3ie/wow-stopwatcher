@@ -146,8 +146,12 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
     public void MarkPending(long invoiceId)
     {
         _days[invoiceId].RemoveAll(d => !d.Edited);
-        Replace(Find(invoiceId) with { Status = InvoiceStatus.Pending, SentUtc = null, SnapshotJson = null });
+        Replace(Find(invoiceId) with { Status = InvoiceStatus.Pending, SentUtc = null, PaidUtc = null, SnapshotJson = null });
     }
+
+    public void MarkPaid(long invoiceId, DateTimeOffset paidUtc) => Replace(Find(invoiceId) with { Status = InvoiceStatus.Paid, PaidUtc = paidUtc });
+
+    public void MarkUnpaid(long invoiceId) => Replace(Find(invoiceId) with { Status = InvoiceStatus.Sent, PaidUtc = null });
 
     private Invoice Find(long id) => _invoices.First(i => i.Id == id);
 

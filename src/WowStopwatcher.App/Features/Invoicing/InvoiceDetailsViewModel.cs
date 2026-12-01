@@ -152,7 +152,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         ServiceNames names)
     {
         // A sent month's names are locked.
-        MonthDefault.IsReadOnly = IsSent;
+        MonthDefault.IsReadOnly = IsFrozen;
         if (!_pendingDefault)
         {
             MonthDefault.Name = defaultServiceName ?? string.Empty;
@@ -168,7 +168,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             MonthServices.Clear();
             foreach (var service in relevant)
             {
-                MonthServices.Add(new MonthServiceNameViewModel(_service, _companyId, service, IsSent, MonthServiceNameEdited));
+                MonthServices.Add(new MonthServiceNameViewModel(_service, _companyId, service, IsFrozen, MonthServiceNameEdited));
             }
 
             OnPropertyChanged(nameof(HasMonthServices));
@@ -176,7 +176,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
 
         foreach (var row in MonthServices)
         {
-            row.Field.IsReadOnly = IsSent;
+            row.Field.IsReadOnly = IsFrozen;
             row.Field.ShowResult(names.ByService.GetValueOrDefault(row.Id));
         }
     }
@@ -185,11 +185,18 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
 
     public ObservableCollection<InvoiceDetailsDayViewModel> Days { get; } = [];
 
-    public bool IsEditable => !IsSent;
+    public bool IsEditable => !IsFrozen;
 
+    /// <summary>Sent or paid: nothing can change.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable), nameof(SentText), nameof(ShowReportedClear), nameof(CanSaveReported))]
+    private bool _isFrozen;
+
+    [ObservableProperty]
     private bool _isSent;
+
+    [ObservableProperty]
+    private bool _isPaid;
 
     [ObservableProperty]
     private string _statusText = string.Empty;
@@ -200,7 +207,12 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private string _sentDateText = string.Empty;
 
+    [ObservableProperty]
+    private string _paidDateText = string.Empty;
+
     public string SentText => Loc.T("invoicing.details.sentBanner", ("date", SentDateText));
+
+    public string PaidText => Loc.T("invoicing.details.paidBanner", ("sent", SentDateText), ("paid", PaidDateText));
 
     [ObservableProperty]
     private string _trackedText = string.Empty;
@@ -302,7 +314,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             return;
         }
 
-        ErrorText = Loc.T(IsSent ? "invoicing.details.error.sent" : "invoicing.details.error.failed");
+        ErrorText = Loc.T(IsFrozen ? "invoicing.details.error.sent" : "invoicing.details.error.failed");
         Reload(rebuild: true);
     }
 
@@ -413,6 +425,21 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             ClearSelection();
             ErrorText = string.Empty;
             Reload(rebuild: true);
+        }
+    }
+
+    [RelayCommand]
+    private void MarkPaid() => ChangePaid(_service.MarkPaid(_companyId, _period));
+
+    [RelayCommand]
+    private void MarkUnpaid() => ChangePaid(_service.MarkUnpaid(_companyId, _period));
+
+    private void ChangePaid(bool changed)
+    {
+        if (changed)
+        {
+            ErrorText = string.Empty;
+            Reload(rebuild: false);
         }
     }
 
@@ -824,15 +851,23 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         try
         {
             var invoice = _service.GetInvoice(_companyId, _period);
+            IsFrozen = invoice?.Status.IsFrozen() == true;
             IsSent = invoice?.Status == InvoiceStatus.Sent;
-            IsPendingStatus = !IsSent && invoice?.FilePath is not null;
-            StatusText = IsSent
-                ? Loc.T("invoicing.status.sent")
-                : Loc.T(IsPendingStatus ? "invoicing.status.pending" : "invoicing.status.draft");
+            IsPaid = invoice?.Status == InvoiceStatus.Paid;
+            IsPendingStatus = !IsFrozen && invoice?.FilePath is not null;
+            StatusText = IsPaid
+                ? Loc.T("invoicing.status.paid")
+                : IsSent
+                    ? Loc.T("invoicing.status.sent")
+                    : Loc.T(IsPendingStatus ? "invoicing.status.pending" : "invoicing.status.draft");
             SentDateText = invoice?.SentUtc is { } sent
-                ? TimeZoneInfo.ConvertTime(sent, _time.LocalTimeZone).ToString("d MMMM yyyy", Loc.Culture)
+                ? InvoicingFormat.LocalDate(sent, _time.LocalTimeZone)
+                : string.Empty;
+            PaidDateText = invoice?.PaidUtc is { } paid
+                ? InvoicingFormat.LocalDate(paid, _time.LocalTimeZone)
                 : string.Empty;
             OnPropertyChanged(nameof(SentText));
+            OnPropertyChanged(nameof(PaidText));
 
             _summary = _service.GetSummary(_companyId, _period);
             var days = _service.GetDays(_companyId, _period);

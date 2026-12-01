@@ -82,12 +82,12 @@ public sealed class InvoicingService
                 continue;
             }
 
-            var snapshot = invoice?.Status == InvoiceStatus.Sent ? ParseSnapshot(invoice.SnapshotJson) : null;
+            var snapshot = invoice?.Status.IsFrozen() == true ? ParseSnapshot(invoice.SnapshotJson) : null;
             var minutes = snapshot?.Minutes ?? InvoiceBilling.InvoicedMinutes(days, invoice?.ReportedMinutes);
             var amount = snapshot is not null ? snapshot.Amount : InvoiceMath.Amount(minutes, company.Rate);
             var status = invoice is null || (invoice.Status == InvoiceStatus.Pending && invoice.FilePath is null)
                 ? InvoiceMonthStatus.Draft
-                : invoice.Status == InvoiceStatus.Sent ? InvoiceMonthStatus.Sent : InvoiceMonthStatus.Pending;
+                : invoice.Status switch { InvoiceStatus.Paid => InvoiceMonthStatus.Paid, InvoiceStatus.Sent => InvoiceMonthStatus.Sent, _ => InvoiceMonthStatus.Pending };
             var fileExists = invoice?.FilePath is { } path && File.Exists(path);
             rows.Add(new InvoiceMonthRow(period, invoice, minutes, unallocated, days.Sum(d => d.TrackedMinutes), invoice?.ReportedMinutes, amount, snapshot?.Currency ?? company.Currency, status, fileExists, period == current));
         }
@@ -111,8 +111,11 @@ public sealed class InvoicingService
         var tracked = LiveDays(company, period).FirstOrDefault(d => d.Date == date)?.Lines
             .Where(l => l.Sources.Count == 1 && l.Sources[0].StopwatchId == stopwatchId)
             .Sum(l => l.Minutes) ?? 0;
-        return new InvoiceTimeDay(lines, tracked, invoice?.Status == InvoiceStatus.Sent);
+        return new InvoiceTimeDay(lines, tracked, invoice?.Status.IsFrozen() == true, invoice?.Status == InvoiceStatus.Paid ? invoice.PaidUtc : null);
     }
+
+    /// <summary>A UTC moment as a local date in the app language, for example the paid date.</summary>
+    public string FormatLocalDate(DateTimeOffset utc) => InvoicingFormat.LocalDate(utc, _time.LocalTimeZone);
 
     /// <summary>Billed, unallocated, tracked, reported and invoiced minutes and the amount of the invoice. Reported time, when set, replaces the billed minutes in the invoiced minutes and the amount.</summary>
     public InvoiceSummary GetSummary(string companyId, InvoicePeriod period)
@@ -121,7 +124,7 @@ public sealed class InvoicingService
         var invoice = _invoices.Get(companyId, period);
         var days = DaysFor(company, period, invoice);
         var billed = InvoiceBilling.BilledMinutes(days);
-        var frozen = invoice?.Status == InvoiceStatus.Sent ? ParseSnapshot(invoice.SnapshotJson) : null;
+        var frozen = invoice?.Status.IsFrozen() == true ? ParseSnapshot(invoice.SnapshotJson) : null;
         var rate = frozen?.Rate ?? company.Rate;
         var invoiced = frozen?.Minutes ?? InvoiceBilling.InvoicedMinutes(days, invoice?.ReportedMinutes);
         return new InvoiceSummary(
@@ -176,7 +179,7 @@ public sealed class InvoicingService
         }
 
         var invoice = _invoices.Get(companyId, period);
-        if (invoice?.Status == InvoiceStatus.Sent)
+        if (invoice?.Status.IsFrozen() == true)
         {
             return false;
         }
@@ -236,7 +239,7 @@ public sealed class InvoicingService
     {
         var company = Require(companyId);
         var existing = _invoices.Get(companyId, period);
-        if (existing?.Status == InvoiceStatus.Sent)
+        if (existing?.Status.IsFrozen() == true)
         {
             return EditDayResult.InvoiceSent;
         }
@@ -279,7 +282,7 @@ public sealed class InvoicingService
     {
         var company = Require(companyId);
         var existing = _invoices.Get(companyId, period);
-        if (existing?.Status == InvoiceStatus.Sent)
+        if (existing?.Status.IsFrozen() == true)
         {
             return EditDayResult.InvoiceSent;
         }
@@ -320,7 +323,7 @@ public sealed class InvoicingService
             return EditDayResult.Unchanged;
         }
 
-        if (invoice.Status == InvoiceStatus.Sent)
+        if (invoice.Status.IsFrozen())
         {
             return EditDayResult.InvoiceSent;
         }
@@ -334,7 +337,7 @@ public sealed class InvoicingService
     {
         var company = Require(companyId);
         var invoice = _invoices.Get(companyId, period);
-        if (invoice?.Status == InvoiceStatus.Sent)
+        if (invoice?.Status.IsFrozen() == true)
         {
             return EditDayResult.InvoiceSent;
         }
@@ -525,7 +528,7 @@ public sealed class InvoicingService
     {
         var company = Require(companyId);
         var existing = _invoices.Get(companyId, period);
-        if (existing?.Status == InvoiceStatus.Sent)
+        if (existing?.Status.IsFrozen() == true)
         {
             return MarkSentResult.AlreadySent;
         }
@@ -572,6 +575,34 @@ public sealed class InvoicingService
         return true;
     }
 
+    /// <summary>Marks a sent invoice as paid (stores the paid time). Returns false when it was not sent; nothing else changes.</summary>
+    public bool MarkPaid(string companyId, InvoicePeriod period)
+    {
+        Require(companyId);
+        var invoice = _invoices.Get(companyId, period);
+        if (invoice is null || invoice.Status != InvoiceStatus.Sent)
+        {
+            return false;
+        }
+
+        _invoices.MarkPaid(invoice.Id, _time.GetUtcNow());
+        return true;
+    }
+
+    /// <summary>Makes a paid invoice sent again and clears the paid time. Returns false when it was not paid.</summary>
+    public bool MarkUnpaid(string companyId, InvoicePeriod period)
+    {
+        Require(companyId);
+        var invoice = _invoices.Get(companyId, period);
+        if (invoice is null || invoice.Status != InvoiceStatus.Paid)
+        {
+            return false;
+        }
+
+        _invoices.MarkUnpaid(invoice.Id);
+        return true;
+    }
+
     private Company Require(string companyId) =>
         _companies.Get(companyId) ?? throw new InvalidOperationException($"Company {companyId} does not exist.");
 
@@ -585,7 +616,7 @@ public sealed class InvoicingService
         var stored = invoice is null ? [] : _invoices.GetStoredDays(invoice.Id);
         var live = LiveDays(company, period);
         var days = InvoiceReconciler.Compose(live, stored);
-        if (invoice?.Status == InvoiceStatus.Sent)
+        if (invoice?.Status.IsFrozen() == true)
         {
             var storedDates = stored.Select(d => d.Date).ToHashSet();
             days = days.Where(d => storedDates.Contains(d.Date)).ToList();
@@ -630,7 +661,7 @@ public sealed class InvoicingService
         var culture = Loc.Culture;
         var lines = InvoiceBilling.BilledLines(days);
         var minutes = InvoiceBilling.InvoicedMinutes(days, invoice?.ReportedMinutes);
-        var frozen = invoice?.Status == InvoiceStatus.Sent ? ParseSnapshot(invoice.SnapshotJson) : null;
+        var frozen = invoice?.Status.IsFrozen() == true ? ParseSnapshot(invoice.SnapshotJson) : null;
         var rate = frozen?.Rate ?? company.Rate;
         var currency = frozen?.Currency ?? company.Currency;
         var amount = InvoiceMath.Amount(minutes, rate);
@@ -752,7 +783,7 @@ public sealed class InvoicingService
         var invoice = _invoices.Get(companyId, period);
         var (services, defaultName, defaultKind) = ResolveServices(company, invoice);
         var target = services.FirstOrDefault(x => x.Id == serviceId);
-        if (invoice?.Status == InvoiceStatus.Sent || trimmed.Length == 0 || target is null)
+        if (invoice?.Status.IsFrozen() == true || trimmed.Length == 0 || target is null)
         {
             return false;
         }
@@ -783,7 +814,7 @@ public sealed class InvoicingService
         var trimmed = name.Trim();
         var invoice = _invoices.Get(companyId, period);
         var (services, defaultName, defaultKind) = ResolveServices(company, invoice);
-        if (invoice?.Status == InvoiceStatus.Sent || trimmed.Length == 0)
+        if (invoice?.Status.IsFrozen() == true || trimmed.Length == 0)
         {
             return false;
         }
@@ -805,7 +836,7 @@ public sealed class InvoicingService
     // Saves the month's copy when there is none; otherwise only adds services that are not in it yet (names already saved are kept). A sent month is never changed.
     private void SaveServicesCopy(Invoice invoice, Company company)
     {
-        if (invoice.Status == InvoiceStatus.Sent)
+        if (invoice.Status.IsFrozen())
         {
             return;
         }

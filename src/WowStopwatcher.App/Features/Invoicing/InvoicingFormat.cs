@@ -30,6 +30,10 @@ internal static class InvoicingFormat
         return text.Length == 0 ? text : char.ToUpper(text[0], Loc.Culture) + text[1..];
     }
 
+    /// <summary>A UTC moment as a local date like "5 March 2026" in the app language.</summary>
+    public static string LocalDate(DateTimeOffset utc, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(utc, zone).ToString("d MMMM yyyy", Loc.Culture);
+
     /// <summary>The rate for editing: no thousands separators, up to 2 decimals, invariant.</summary>
     public static string Rate(decimal rate) => rate.ToString("0.##", CultureInfo.InvariantCulture);
 

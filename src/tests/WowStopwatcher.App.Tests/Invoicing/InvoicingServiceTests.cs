@@ -207,6 +207,52 @@ public sealed class InvoicingServiceTests : IDisposable
     }
 
     [Fact]
+    public void Mark_paid_works_only_from_sent_and_mark_unpaid_goes_back_to_sent()
+    {
+        Assert.False(_service.MarkPaid(CompanyId, November));
+        Assert.False(_service.MarkUnpaid(CompanyId, November));
+        _service.MarkSent(CompanyId, November, confirmChanged: false);
+        var sent = _invoices.Get(CompanyId, November)!;
+
+        Assert.False(_service.MarkUnpaid(CompanyId, November));
+        Assert.True(_service.MarkPaid(CompanyId, November));
+
+        var paid = _invoices.Get(CompanyId, November)!;
+        Assert.Equal(InvoiceStatus.Paid, paid.Status);
+        Assert.NotNull(paid.PaidUtc);
+        Assert.Equal(sent.Number, paid.Number);
+        Assert.Equal(sent.SentUtc, paid.SentUtc);
+        Assert.Equal(sent.SnapshotJson, paid.SnapshotJson);
+        Assert.Equal(InvoiceMonthStatus.Paid, _service.GetMonths(CompanyId)[0].Status);
+        Assert.False(_service.MarkPaid(CompanyId, November));
+
+        Assert.True(_service.MarkUnpaid(CompanyId, November));
+
+        var back = _invoices.Get(CompanyId, November)!;
+        Assert.Equal(InvoiceStatus.Sent, back.Status);
+        Assert.Null(back.PaidUtc);
+        Assert.Equal(sent.SnapshotJson, back.SnapshotJson);
+        Assert.Equal(InvoiceMonthStatus.Sent, _service.GetMonths(CompanyId)[0].Status);
+    }
+
+    [Fact]
+    public void A_paid_invoice_refuses_mark_pending_and_edits()
+    {
+        _service.MarkSent(CompanyId, November, confirmChanged: false);
+        _service.MarkPaid(CompanyId, November);
+
+        Assert.False(_service.MarkPending(CompanyId, November));
+        Assert.Equal(EditDayResult.InvoiceSent, _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.Adjust(lines, 0, 45)));
+        Assert.Equal(EditDayResult.InvoiceSent, _service.MergeDays(CompanyId, November, [(Nov2, 0), (Nov3, 0)], Nov2));
+        Assert.False(_service.SetReportedMinutes(CompanyId, November, 90));
+        Assert.Equal(MarkSentResult.AlreadySent, _service.MarkSent(CompanyId, November, confirmChanged: false));
+        Assert.Equal(InvoiceStatus.Paid, _invoices.Get(CompanyId, November)!.Status);
+        var day = _service.GetStopwatchDay(CompanyId, November, Nov2, "a");
+        Assert.True(day.IsSent);
+        Assert.NotNull(day.PaidUtc);
+    }
+
+    [Fact]
     public async Task Generating_shows_the_next_number_without_assigning_it()
     {
         UseTemplate("Invoice {{period.month}} {{hours}}");

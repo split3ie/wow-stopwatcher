@@ -80,12 +80,22 @@ public sealed partial class InvoiceTimeViewModel : ObservableObject
     public bool HasMergedRows => MergedRows.Count > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEditable), nameof(StatusText), nameof(CanAllocate))]
+    [NotifyPropertyChangedFor(nameof(IsEditable), nameof(StatusText), nameof(CanAllocate), nameof(IsSentNotPaid))]
     private bool _isSent;
 
     public bool IsEditable => !IsSent;
 
-    public string StatusText => Loc.T(IsSent ? "invoiceTime.status.sent" : "invoiceTime.status.pending");
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(IsSentNotPaid))]
+    private bool _isPaid;
+
+    /// <summary>The note for a paid day: when it was paid and that the day is locked; empty otherwise.</summary>
+    [ObservableProperty]
+    private string _paidNoteText = string.Empty;
+
+    public bool IsSentNotPaid => IsSent && !IsPaid;
+
+    public string StatusText => Loc.T(IsPaid ? "invoiceTime.status.paid" : IsSent ? "invoiceTime.status.sent" : "invoiceTime.status.pending");
 
     [ObservableProperty]
     private string _trackedText = string.Empty;
@@ -245,6 +255,10 @@ public sealed partial class InvoiceTimeViewModel : ObservableObject
     {
         var day = _service.GetStopwatchDay(_companyId, _period, _date, _stopwatch.Id);
         IsSent = day.IsSent;
+        IsPaid = day.PaidUtc is not null;
+        PaidNoteText = day.PaidUtc is { } paid
+            ? Loc.T("invoiceTime.paidNote", ("date", _service.FormatLocalDate(paid)))
+            : string.Empty;
         _allocation = StopwatchDayAllocation.From(day.Lines, _stopwatch.Id, _stopwatch.Name, day.TrackedMinutes);
 
         TrackedText = InvoiceTimeText.Format(_allocation.TrackedMinutes);
