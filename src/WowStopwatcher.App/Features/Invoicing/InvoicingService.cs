@@ -879,8 +879,11 @@ public sealed class InvoicingService
             }
         }
 
-        // The default row also appears when reported hours exceed the billed ones, so check the emitted rows.
-        if (inputs.ServiceRows.Any(r => r.IsDefault) && !inputs.ServiceNames.Default.IsOk)
+        // The default name is used by billed lines without a known service (even when reported hours drop the default row)
+        // and by the default row, which also appears when reported hours exceed the billed ones.
+        var usesDefault = inputs.ServiceRows.Any(r => r.IsDefault)
+            || inputs.Lines.Any(l => l.ServiceId is null || inputs.RawServices.All(s => s.Id != l.ServiceId));
+        if (usesDefault && !inputs.ServiceNames.Default.IsOk)
         {
             blocks.Add(new GenerateBlockReason(
                 GenerateBlockKind.ServiceNameError, null, inputs.ServiceNames.Default.Error, inputs.ServiceNames.Default.ErrorCode));

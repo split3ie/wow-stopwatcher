@@ -728,6 +728,26 @@ public sealed class InvoicingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generation_is_blocked_by_a_default_service_name_script_error_when_reported_hours_drop_the_default_row()
+    {
+        UseTemplate("{{hours}}");
+        _companies.Update(_companies.Get(CompanyId)! with { DefaultServiceName = "return (", DefaultServiceKind = PlaceholderKind.Script });
+        _companies.AddService(new CompanyService("s1", CompanyId, "Work", 0));
+        Allocate(Nov2);
+        Allocate(Nov3);
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetService(lines, 0, "s1"));
+        // Billed: 60 min on s1 and 30 min unassigned. Reporting 40 removes the default row.
+        Assert.True(_service.SetReportedMinutes(CompanyId, November, 40));
+
+        var result = await _service.GenerateAsync(CompanyId, November, Path.Combine(_folder, "out", "inv.pdf"), CancellationToken.None);
+
+        Assert.Equal(GenerateOutcome.Blocked, result.Outcome);
+        var block = Assert.Single(result.Blocks!);
+        Assert.Equal(GenerateBlockKind.ServiceNameError, block.Kind);
+        Assert.Null(block.Alias);
+    }
+
+    [Fact]
     public void A_service_name_draft_renders_for_the_sample_invoice()
     {
         var ok = _service.RenderServiceNameForSample(CompanyId, 2m, "return period.name", PlaceholderKind.Script);
