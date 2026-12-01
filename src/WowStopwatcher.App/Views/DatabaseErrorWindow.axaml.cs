@@ -38,6 +38,35 @@ public partial class DatabaseErrorWindow : Window
         }
     }
 
+    private void OnStartFreshClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is DatabaseErrorViewModel { CanStartFresh: true } viewModel)
+        {
+            viewModel.ActionError = null;
+            viewModel.IsConfirmingFresh = true;
+        }
+    }
+
+    private void OnCancelFreshClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is DatabaseErrorViewModel viewModel)
+        {
+            viewModel.IsConfirmingFresh = false;
+        }
+    }
+
+    private void OnConfirmFreshClick(object? sender, RoutedEventArgs e)
+    {
+        if (_recovery is not null && DataContext is DatabaseErrorViewModel { CanStartFresh: true } viewModel)
+        {
+            viewModel.ActionError = _recovery.StartFresh(viewModel.DatabasePath);
+            if (viewModel.HasActionError)
+            {
+                viewModel.IsConfirmingFresh = false;
+            }
+        }
+    }
+
     private async void OnDownloadClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not DatabaseErrorViewModel { CanDownload: true } viewModel

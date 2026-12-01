@@ -184,6 +184,19 @@ public sealed class SqliteInvoiceRepository(SqliteDatabase database) : IInvoiceR
         }
     }
 
+    public void SetFilePath(long invoiceId, string filePath)
+    {
+        using var connection = database.OpenConnection();
+        using var update = connection.CreateCommand();
+        update.CommandText = "UPDATE invoices SET file_path = $path WHERE id = $i";
+        update.Parameters.AddWithValue("$path", filePath);
+        update.Parameters.AddWithValue("$i", invoiceId);
+        if (update.ExecuteNonQuery() == 0)
+        {
+            throw new InvalidOperationException($"Invoice {invoiceId} does not exist.");
+        }
+    }
+
     public void MarkSent(long invoiceId, DateTimeOffset sentUtc, string snapshotJson, IReadOnlyList<StoredInvoiceDay> daysToFreeze)
     {
         using var connection = database.OpenConnection();

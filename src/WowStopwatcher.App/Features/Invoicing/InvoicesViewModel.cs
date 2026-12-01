@@ -143,6 +143,17 @@ public sealed partial class InvoicesViewModel : ObservableObject
         }
     }
 
+    /// <summary>Lets the user pick the PDF when the stored file is gone and stores it as the invoice's file.</summary>
+    internal async Task FindFileAsync(InvoiceRowViewModel row)
+    {
+        var path = await _d.Picker.PickOpenFileAsync(Loc.T("invoicing.list.findFileTitle"), Loc.T("invoicing.list.findFileFilter"), ["pdf"]);
+        if (path is not null && _d.Service.SetFilePath(_companyId, row.Period, path))
+        {
+            Report(string.Empty, false);
+            Refresh();
+        }
+    }
+
     /// <summary>Opens the reported-hours editor of one row; any other open editor closes.</summary>
     internal void OpenReportedEditor(InvoiceRowViewModel row)
     {
@@ -288,9 +299,10 @@ public sealed partial class InvoicesViewModel : ObservableObject
 
         if (row.IsSent)
         {
-            if (_d.Service.MarkPending(_companyId, row.Period))
+            if (_d.Service.MarkPending(_companyId, row.Period, out var back))
             {
                 Report(Loc.T("invoicing.mark.pendingDone"), false);
+                SentFileMoveHandler.Handle(back, _d.Service, _d.Dialog, _companyId, row.Period, Report, Refresh);
             }
 
             Refresh();
@@ -320,7 +332,7 @@ public sealed partial class InvoicesViewModel : ObservableObject
 
     private void MarkSent(InvoiceRowViewModel row, bool confirmChanged)
     {
-        switch (_d.Service.MarkSent(_companyId, row.Period, confirmChanged))
+        switch (_d.Service.MarkSent(_companyId, row.Period, confirmChanged, out var move))
         {
             case MarkSentResult.ChangedSinceGeneration:
                 _d.Dialog.Show(
@@ -331,6 +343,7 @@ public sealed partial class InvoicesViewModel : ObservableObject
                 return;
             case MarkSentResult.Sent:
                 Report(Loc.T("invoicing.mark.sentDone"), false);
+                SentFileMoveHandler.Handle(move, _d.Service, _d.Dialog, _companyId, row.Period, Report, Refresh);
                 _numberChanged?.Invoke();
                 break;
         }

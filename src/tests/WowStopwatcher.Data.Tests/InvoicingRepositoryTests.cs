@@ -481,6 +481,7 @@ public class InvoicingRepositoryTests
                 using var command = connection.CreateCommand();
                 command.CommandText = """
                     PRAGMA foreign_keys = OFF;
+                    ALTER TABLE companies DROP COLUMN sent_folder;
                     DROP TABLE invoices;
                     CREATE TABLE invoices (
                         id INTEGER PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id), year INTEGER NOT NULL,
@@ -662,7 +663,7 @@ public class InvoicingRepositoryTests
         {
             using (var created = new TempDatabase())
             {
-                Assert.Equal(19, SqliteDatabase.LatestSchemaVersion);
+                Assert.Equal(20, SqliteDatabase.LatestSchemaVersion);
                 File.Copy(created.Database.Path, path);
             }
 
@@ -674,6 +675,7 @@ public class InvoicingRepositoryTests
                     PRAGMA foreign_keys = OFF;
                     ALTER TABLE invoice_lines DROP COLUMN logged;
                     ALTER TABLE invoice_lines DROP COLUMN service_id;
+                    ALTER TABLE companies DROP COLUMN sent_folder;
                     ALTER TABLE companies DROP COLUMN default_service_kind;
                     ALTER TABLE companies DROP COLUMN default_service_name;
                     DROP TABLE company_services;
@@ -692,6 +694,80 @@ public class InvoicingRepositoryTests
             var line = new SqliteInvoiceRepository(database).GetStoredDays(1).Single().Lines.Single();
             Assert.Equal("x", line.Note);
             Assert.False(line.Logged);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Company_RoundTripsTheSentFolder()
+    {
+        var (db, companies, _) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a") with { SentFolder = @"C:\sent" });
+            companies.Insert(NewCompany("b"));
+            Assert.Equal(@"C:\sent",companies.Get("a")!.SentFolder);
+            Assert.Null(companies.Get("b")!.SentFolder);
+
+            companies.Update(companies.Get("a")! with { SentFolder = null });
+            Assert.Null(companies.Get("a")!.SentFolder);
+        }
+    }
+
+    [Fact]
+    public void SetFilePath_ChangesOnlyThePath()
+    {
+        var (db, companies, invoices) = Setup();
+        using (db)
+        {
+            companies.Insert(NewCompany("a"));
+            var invoice = invoices.GetOrCreate("a", new InvoicePeriod(2026, 11));
+            var generated = DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000);
+            invoices.MarkGenerated(invoice.Id, @"C:\old.pdf", generated, "hash");
+
+            invoices.SetFilePath(invoice.Id, @"C:\new.pdf");
+
+            var stored = invoices.Get("a", new InvoicePeriod(2026, 11))!;
+            Assert.Equal(@"C:\new.pdf",stored.FilePath);
+            Assert.Equal(generated, stored.GeneratedUtc);
+            Assert.Equal("hash", stored.GeneratedInputHash);
+        }
+    }
+
+    [Fact]
+    public void Migration_V19ToV20_AddsSentFolderColumn()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "wowstopwatcher-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "v19.db");
+        try
+        {
+            using (var created = new TempDatabase())
+            {
+                File.Copy(created.Database.Path, path);
+            }
+
+            using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    ALTER TABLE companies DROP COLUMN sent_folder;
+                    INSERT INTO companies (id, name, color, sort_order, rate, currency, file_name_pattern, ask_destination, next_invoice_number, created_utc)
+                        VALUES ('a', 'A', '#fff', 0, '10', 'USD', 'x', 1, 1, 0);
+                    PRAGMA user_version = 19;
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var database = new SqliteDatabase(path);
+
+            Assert.Equal(SqliteDatabase.LatestSchemaVersion, database.GetSchemaVersion());
+            var company = new SqliteCompanyRepository(database).Get("a")!;
+            Assert.Null(company.SentFolder);
         }
         finally
         {
@@ -805,6 +881,7 @@ public class InvoicingRepositoryTests
                 command.CommandText = """
                     PRAGMA foreign_keys = OFF;
                     ALTER TABLE invoice_lines DROP COLUMN service_id;
+                    ALTER TABLE companies DROP COLUMN sent_folder;
                     ALTER TABLE companies DROP COLUMN default_service_kind;
                     ALTER TABLE companies DROP COLUMN default_service_name;
                     DROP TABLE company_services;
@@ -851,6 +928,7 @@ public class InvoicingRepositoryTests
                 command.CommandText = """
                     PRAGMA foreign_keys = OFF;
                     ALTER TABLE company_services DROP COLUMN kind;
+                    ALTER TABLE companies DROP COLUMN sent_folder;
                     ALTER TABLE companies DROP COLUMN default_service_kind;
                     ALTER TABLE invoices DROP COLUMN services_json;
                     INSERT INTO invoices (id, company_id, year, month, status) VALUES (1, 'a', 2026, 11, 'pending');
@@ -894,6 +972,7 @@ public class InvoicingRepositoryTests
                 command.CommandText = """
                     PRAGMA foreign_keys = OFF;
                     ALTER TABLE company_services DROP COLUMN kind;
+                    ALTER TABLE companies DROP COLUMN sent_folder;
                     ALTER TABLE companies DROP COLUMN default_service_kind;
                     INSERT INTO companies (id, name, color, sort_order, rate, currency, file_name_pattern, ask_destination, next_invoice_number, created_utc, default_service_name)
                         VALUES ('a', 'A', '#2F6FEB', 0, '10', 'EUR', 'x', 1, 1, 0, 'General');

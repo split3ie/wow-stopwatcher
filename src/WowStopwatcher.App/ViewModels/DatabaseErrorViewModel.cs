@@ -54,9 +54,24 @@ public sealed partial class DatabaseErrorViewModel(DatabaseOpenException error, 
     /// <summary>True when the folder may come back (drive connected, sync finished), so "Try again" makes sense.</summary>
     public bool CanRetry { get; } = error.Problem == DatabaseProblem.FolderMissing;
 
-    /// <summary>True when another folder may hold a usable copy (the folder is missing or the key of this one is lost).</summary>
-    public bool CanChooseFolder { get; } = error.Problem is DatabaseProblem.FolderMissing
+    /// <summary>True when another folder may hold a usable copy (the folder is missing, the data is newer or damaged, or the key of this one is lost).</summary>
+    public bool CanChooseFolder { get; } = error.Problem is DatabaseProblem.FolderMissing or DatabaseProblem.NewerVersion or DatabaseProblem.Damaged
         or DatabaseProblem.KeyRejected or DatabaseProblem.KeyRequired or DatabaseProblem.KeyFileMissing or DatabaseProblem.KeyFileDamaged;
+
+    /// <summary>True when the data cannot be opened and can be moved aside to start with fresh data.</summary>
+    public bool CanStartFresh { get; } = error.Problem is DatabaseProblem.NewerVersion or DatabaseProblem.Damaged
+        or DatabaseProblem.KeyRejected or DatabaseProblem.KeyRequired or DatabaseProblem.KeyFileMissing or DatabaseProblem.KeyFileDamaged;
+
+    /// <summary>The database file (not the key file) that "Start with fresh data" moves aside.</summary>
+    public string DatabasePath { get; } = error.DatabasePath;
+
+    /// <summary>True while the inline "Move data and start fresh" confirmation is shown.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowStartFreshButton))]
+    private bool _isConfirmingFresh;
+
+    /// <summary>True when the "Start with fresh data" button is shown (offered and not already asking for confirmation).</summary>
+    public bool ShowStartFreshButton => CanStartFresh && !IsConfirmingFresh;
 
     public bool CanUseDefault { get; } = error.Problem is DatabaseProblem.FolderMissing or DatabaseProblem.LocationDamaged;
 

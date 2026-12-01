@@ -53,6 +53,10 @@
                   Classes="secondary"
                   Command="{Binding CancelCommand}"
                   Content="{loc:T common.cancel}" />
+          <Button Classes="secondary"
+                  IsVisible="{Binding HasSecondary}"
+                  Command="{Binding ConfirmSecondaryCommand}"
+                  Content="{Binding SecondaryLabel}" />
           <Button Classes="dangerSolid"
                   Command="{Binding ConfirmCommand}"
                   Content="{Binding ConfirmLabel}" />

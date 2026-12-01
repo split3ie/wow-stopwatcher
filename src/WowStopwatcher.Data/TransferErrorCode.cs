@@ -44,4 +44,7 @@ public enum TransferErrorCode
 
     /// <summary>Another file system error.</summary>
     Io,
+
+    /// <summary>The data was backed up and the database moved away, but a file that belongs to it (-wal, -shm or key file) could not be deleted.</summary>
+    LeftoverFile,
 }

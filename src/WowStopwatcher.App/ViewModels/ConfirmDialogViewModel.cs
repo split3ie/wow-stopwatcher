@@ -9,6 +9,7 @@ namespace WowStopwatcher.App.ViewModels;
 public sealed partial class ConfirmDialogViewModel : ObservableObject, IDialogService
 {
     private Action? _onConfirm;
+    private Action? _onSecondary;
 
     [ObservableProperty]
     private bool _isOpen;
@@ -22,6 +23,12 @@ public sealed partial class ConfirmDialogViewModel : ObservableObject, IDialogSe
     [ObservableProperty]
     private string _confirmLabel = Loc.T("common.confirm");
 
+    [ObservableProperty]
+    private string _secondaryLabel = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasSecondary;
+
     /// <summary>Opens the dialog; <paramref name="onConfirm"/> runs only if the user confirms.</summary>
     public void Show(string title, string body, string confirmLabel, Action onConfirm)
     {
@@ -29,7 +36,18 @@ public sealed partial class ConfirmDialogViewModel : ObservableObject, IDialogSe
         Body = body;
         ConfirmLabel = confirmLabel;
         _onConfirm = onConfirm;
+        _onSecondary = null;
+        HasSecondary = false;
         IsOpen = true;
+    }
+
+    /// <summary>Opens the dialog with a second choice; cancelling runs neither action.</summary>
+    public void ShowChoice(string title, string body, string confirmLabel, Action onConfirm, string secondaryLabel, Action onSecondary)
+    {
+        Show(title, body, confirmLabel, onConfirm);
+        SecondaryLabel = secondaryLabel;
+        _onSecondary = onSecondary;
+        HasSecondary = true;
     }
 
     /// <summary>Closes the dialog without confirming.</summary>
@@ -37,7 +55,16 @@ public sealed partial class ConfirmDialogViewModel : ObservableObject, IDialogSe
     public void Cancel()
     {
         _onConfirm = null;
+        _onSecondary = null;
         IsOpen = false;
+    }
+
+    [RelayCommand]
+    private void ConfirmSecondary()
+    {
+        var action = _onSecondary;
+        Cancel();
+        action?.Invoke();
     }
 
     [RelayCommand]

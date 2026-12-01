@@ -420,11 +420,12 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     [RelayCommand]
     private void MarkPending()
     {
-        if (_service.MarkPending(_companyId, _period))
+        if (_service.MarkPending(_companyId, _period, out var move))
         {
             ClearSelection();
             ErrorText = string.Empty;
             Reload(rebuild: true);
+            SentFileMoveHandler.Handle(move, _service, _dialog, _companyId, _period, (text, _) => ErrorText = text, () => { });
         }
     }
 

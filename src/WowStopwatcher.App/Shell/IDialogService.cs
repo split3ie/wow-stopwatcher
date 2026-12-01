@@ -12,6 +12,13 @@ public interface IDialogService
     /// <summary>Opens the dialog; <paramref name="onConfirm"/> runs only if the user confirms.</summary>
     void Show(string title, string body, string confirmLabel, Action onConfirm);
 
+    /// <summary>
+    /// Opens the dialog with a second choice next to <paramref name="confirmLabel"/>; cancelling runs neither action.
+    /// The default shows only the primary choice.
+    /// </summary>
+    void ShowChoice(string title, string body, string confirmLabel, Action onConfirm, string secondaryLabel, Action onSecondary) =>
+        Show(title, body, confirmLabel, onConfirm);
+
     /// <summary>Closes the dialog without confirming.</summary>
     void Cancel();
 }

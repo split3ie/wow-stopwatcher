@@ -167,6 +167,15 @@
               <Button Grid.Column="1" Classes="outline" IsEnabled="{Binding IsFolderEnabled}" Command="{Binding PickFolderCommand}" Content="{loc:T invoicing.settings.chooseFolder}" />
             </Grid>
           </Border>
+          <TextBlock Classes="fieldLabel" Margin="0,8,0,0" Text="{loc:T invoicing.settings.sentFolder}" />
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusControl}" Padding="12,0,6,0" MinHeight="40" Classes="destination">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBlock VerticalAlignment="Center" Classes="mono" FontSize="13" TextTrimming="CharacterEllipsis" Text="{Binding SentFolder}" />
+              <Button Grid.Column="1" Classes="outline" Command="{Binding PickSentFolderCommand}" Content="{loc:T invoicing.settings.chooseFolder}" />
+              <Button Grid.Column="2" Classes="outline" Command="{Binding ClearSentFolderCommand}" Content="{loc:T invoicing.settings.clearFolder}" />
+            </Grid>
+          </Border>
+          <TextBlock Classes="hint" TextWrapping="Wrap" Text="{loc:T invoicing.settings.sentFolderHint}" />
         </StackPanel>
 
         <StackPanel l:FlexWrapPanel.Basis="340" Spacing="6">

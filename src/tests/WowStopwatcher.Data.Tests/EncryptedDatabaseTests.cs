@@ -105,6 +105,7 @@ public sealed class EncryptedDatabaseTests : EncryptionTestBase
             Exec(connection, "DROP TABLE goal_resets");
             Exec(connection, "ALTER TABLE invoice_lines DROP COLUMN logged");
             Exec(connection, "ALTER TABLE invoice_lines DROP COLUMN service_id");
+            Exec(connection, "ALTER TABLE companies DROP COLUMN sent_folder");
             Exec(connection, "ALTER TABLE companies DROP COLUMN default_service_kind");
             Exec(connection, "ALTER TABLE companies DROP COLUMN default_service_name");
             Exec(connection, "DROP TABLE company_services");

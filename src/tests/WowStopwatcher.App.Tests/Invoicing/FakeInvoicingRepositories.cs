@@ -139,6 +139,8 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
         Replace(invoice with { Number = number, Status = InvoiceStatus.Sent, SentUtc = sentUtc, SnapshotJson = snapshotJson });
     }
 
+    public void SetFilePath(long invoiceId, string filePath) => Replace(Find(invoiceId) with { FilePath = filePath });
+
     public void SetServicesJson(long invoiceId, string servicesJson) => Replace(Find(invoiceId) with { ServicesJson = servicesJson });
 
     public void SetReportedMinutes(long invoiceId, int? minutes) => Replace(Find(invoiceId) with { ReportedMinutes = minutes });
