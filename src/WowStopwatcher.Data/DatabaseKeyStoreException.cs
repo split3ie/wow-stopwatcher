@@ -1,4 +1,4 @@
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>The OS secret store could not be used (locked, access denied, damaged entry or not available). Messages never contain the key.</summary>
 public class DatabaseKeyStoreException : Exception

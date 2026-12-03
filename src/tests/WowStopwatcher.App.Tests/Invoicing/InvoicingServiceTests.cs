@@ -135,6 +135,67 @@ public sealed class InvoicingServiceTests : IDisposable
     }
 
     [Fact]
+    public void Add_drift_as_line_appends_the_drift_as_a_new_unnoted_line()
+    {
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.SetNote(InvoiceLineEditor.Adjust(lines, 0, 45), 0, "work"));
+
+        Assert.Equal(EditDayResult.Saved, _service.AddDriftAsLine(CompanyId, November, Nov2, 15, string.Empty));
+
+        var day = _service.GetDays(CompanyId, November)[0];
+        Assert.Equal(2, day.Lines.Count);
+        Assert.Equal(45, day.Lines[0].Minutes);
+        Assert.Equal("work", day.Lines[0].Note);
+        Assert.Equal(15, day.Lines[1].Minutes);
+        Assert.Equal(string.Empty, day.Lines[1].Note);
+        Assert.Equal("a", Assert.Single(day.Lines[1].Sources).StopwatchId);
+        Assert.Equal(0, day.DriftMinutes);
+    }
+
+    [Fact]
+    public void Add_drift_as_line_ignores_negative_drift()
+    {
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.Adjust(lines, 0, 75));
+
+        Assert.Equal(EditDayResult.Unchanged, _service.AddDriftAsLine(CompanyId, November, Nov2, 15, string.Empty));
+        Assert.Single(_service.GetDays(CompanyId, November)[0].Lines);
+    }
+
+    [Fact]
+    public void Add_drift_as_line_with_part_of_the_drift_keeps_the_rest_as_drift()
+    {
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.Adjust(lines, 0, 30));
+
+        Assert.Equal(EditDayResult.Saved, _service.AddDriftAsLine(CompanyId, November, Nov2, 20, "x"));
+
+        var day = _service.GetDays(CompanyId, November)[0];
+        Assert.Equal(2, day.Lines.Count);
+        Assert.Equal(20, day.Lines[1].Minutes);
+        Assert.Equal("x", day.Lines[1].Note);
+        Assert.Equal(10, day.DriftMinutes);
+    }
+
+    [Theory]
+    [InlineData(31)]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void Add_drift_as_line_refuses_a_time_outside_the_drift(int minutes)
+    {
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.Adjust(lines, 0, 30));
+
+        Assert.Equal(EditDayResult.Unchanged, _service.AddDriftAsLine(CompanyId, November, Nov2, minutes, "x"));
+        Assert.Single(_service.GetDays(CompanyId, November)[0].Lines);
+    }
+
+    [Fact]
+    public void Add_drift_as_line_is_refused_on_a_sent_invoice()
+    {
+        _service.EditDay(CompanyId, November, Nov2, lines => InvoiceLineEditor.Adjust(lines, 0, 45));
+        _service.MarkSent(CompanyId, November, confirmChanged: false);
+
+        Assert.Equal(EditDayResult.InvoiceSent, _service.AddDriftAsLine(CompanyId, November, Nov2, 15, string.Empty));
+    }
+
+    [Fact]
     public void Merging_days_moves_the_time_to_the_target_without_drift_and_keeps_the_emptied_day_edited()
     {
         var result = _service.MergeDays(CompanyId, November, [(Nov2, 0), (Nov3, 0)], Nov3);

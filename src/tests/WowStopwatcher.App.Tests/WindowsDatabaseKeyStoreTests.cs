@@ -1,6 +1,7 @@
 using System.Text;
 using WowStopwatcher.App.Shell;
 using WowStopwatcher.Core.Security;
+using WowStopwatcher.Data;
 
 namespace WowStopwatcher.App.Tests;
 

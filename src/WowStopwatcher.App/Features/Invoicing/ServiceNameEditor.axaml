@@ -20,19 +20,32 @@
                  IsReadOnly="{Binding IsReadOnly}"
                  IsVisible="{Binding IsStatic}"
                  AutomationProperties.Name="{Binding Label}" />
-        <Button Classes="outline"
-                IsVisible="{Binding IsScript}"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Top"
-                Content="{loc:T invoicing.placeholders.editScript}"
-                Click="OnEditScriptClick" />
+        <Grid ColumnDefinitions="Auto,*"
+              ColumnSpacing="12"
+              IsVisible="{Binding IsScript}">
+          <Button Classes="outline"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Center"
+                  Content="{loc:T invoicing.placeholders.editScript}"
+                  Click="OnEditScriptClick" />
+          <TextBlock Grid.Column="1"
+                     Classes="mono"
+                     Classes.error="{Binding ResultIsError}"
+                     FontSize="13"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center"
+                     Text="{Binding ResultText}"
+                     IsVisible="{Binding HasResult}" />
+        </Grid>
       </Panel>
     </Grid>
-    <TextBlock Classes="mono"
-               Classes.error="{Binding ResultIsError}"
-               FontSize="13"
-               TextWrapping="Wrap"
-               Text="{Binding ResultText}"
-               IsVisible="{Binding HasResult}" />
+    <Panel IsVisible="{Binding IsStatic}">
+      <TextBlock Classes="mono"
+                 Classes.error="{Binding ResultIsError}"
+                 FontSize="13"
+                 TextWrapping="Wrap"
+                 Text="{Binding ResultText}"
+                 IsVisible="{Binding HasResult}" />
+    </Panel>
   </StackPanel>
 </UserControl>

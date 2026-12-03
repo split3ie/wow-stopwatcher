@@ -107,6 +107,105 @@
           </ContentControl.DataTemplates>
         </ContentControl>
 
+        <!-- Database page -->
+        <ContentControl Grid.Row="1" Content="{Binding DatabasePage}" IsVisible="{Binding IsDatabasePageSelected}">
+          <ContentControl.DataTemplates>
+            <DataTemplate x:DataType="vm:DatabasePageViewModel">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="4" Margin="24,12,24,24">
+                  <TextBlock Text="Database" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12" />
+                  <ui:FAInfoBar Severity="Error" IsOpen="{Binding HasErrorMessage}" IsClosable="False" Message="{Binding ErrorMessage}" />
+                  <ui:FAInfoBar Severity="Informational" IsOpen="{Binding HasMessage}" IsClosable="False" Message="{Binding Message}" />
+
+                  <StackPanel Spacing="4" IsEnabled="{Binding IsIdle}">
+                    <TextBlock Text="File" FontWeight="SemiBold" Margin="0,8,0,4" />
+                    <ui:FASettingsExpander Header="Database file" Description="Open a WowStopwatcher database to inspect it or change its schema version.">
+                      <ui:FASettingsExpander.Footer>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBox Text="{Binding Path}" Width="320" />
+                          <Button Content="Browse..." Command="{Binding BrowseCommand}" />
+                          <Button Content="Open" Command="{Binding OpenCommand}" Classes="accent" />
+                          <Button Content="Close" Command="{Binding CloseCommand}" />
+                        </StackPanel>
+                      </ui:FASettingsExpander.Footer>
+                    </ui:FASettingsExpander>
+                    <ui:FASettingsExpander Header="Recovery code" Description="The key is not on this computer. Enter the recovery code of the database."
+                                           IsVisible="{Binding NeedsCode}">
+                      <ui:FASettingsExpander.Footer>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBox Text="{Binding RecoveryCode}" Width="320" PasswordChar="*" />
+                          <Button Content="Unlock" Command="{Binding UnlockCommand}" Classes="accent" />
+                        </StackPanel>
+                      </ui:FASettingsExpander.Footer>
+                    </ui:FASettingsExpander>
+
+                    <StackPanel Spacing="4" IsVisible="{Binding IsOpen}">
+                      <TextBlock Text="Info" FontWeight="SemiBold" Margin="0,16,0,4" />
+                      <ui:FASettingsExpander Header="Path" Description="{Binding OpenedPath}" />
+                      <ui:FASettingsExpander Header="Encrypted" Description="{Binding EncryptedText}" />
+                      <ui:FASettingsExpander Header="Schema version" Description="{Binding SchemaText}" />
+                      <ui:FASettingsExpander Header="Database id" Description="{Binding DatabaseIdText}" IsVisible="{Binding HasDatabaseId}" />
+
+                      <TextBlock Text="Change version" FontWeight="SemiBold" Margin="0,16,0,4" />
+                      <ui:FASettingsExpander Header="Schema version"
+                                             Description="An upgrade changes this database in place (the app must not be running; a verified backup goes to backups/ first). A downgrade writes a new database file and leaves this one unchanged; data added by newer versions is not in the copy.">
+                        <ui:FASettingsExpander.Footer>
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox ItemsSource="{Binding AvailableVersions}" SelectedItem="{Binding SelectedVersion}" MinWidth="80" />
+                            <Button Content="{Binding ChangeVersionText}" Command="{Binding ChangeVersionCommand}" Classes="accent" />
+                          </StackPanel>
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+                      <ui:FASettingsExpander Header="Save as" Description="Where the downgraded copy is written. An existing file is never overwritten." IsVisible="{Binding IsDowngrade}">
+                        <ui:FASettingsExpander.Footer>
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox Text="{Binding SaveAsPath}" Width="320" />
+                            <Button Content="Browse..." Command="{Binding BrowseSaveAsCommand}" />
+                          </StackPanel>
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+                      <ui:FASettingsExpander Header="Saved copy" Description="{Binding SavedPath}" IsVisible="{Binding HasSaved}">
+                        <ui:FASettingsExpander.Footer>
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Copy path" Command="{Binding CopySavedPathCommand}" />
+                            <Button Content="Open it" Command="{Binding OpenSavedCommand}" Classes="accent" />
+                          </StackPanel>
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+                      <ui:FASettingsExpander Header="Backup" Description="{Binding BackupPath}" IsVisible="{Binding HasBackup}">
+                        <ui:FASettingsExpander.Footer>
+                          <Button Content="Copy path" Command="{Binding CopyBackupPathCommand}" />
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+
+                      <TextBlock Text="VS Code" FontWeight="SemiBold" Margin="0,16,0,4" />
+                      <ui:FASettingsExpander Header="Open plain copy in VS Code"
+                                             Description="A decrypted read-only snapshot in the temp folder: edits are not written back. It is deleted when the database is closed or the tool exits.">
+                        <ui:FASettingsExpander.Footer>
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Open in VS Code" Command="{Binding OpenInVsCodeCommand}" Classes="accent" />
+                            <Button Content="Refresh copy" Command="{Binding RefreshCopyCommand}" />
+                          </StackPanel>
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+                      <ui:FASettingsExpander Header="Plain copy" Description="{Binding CopyPath}" IsVisible="{Binding HasCopy}">
+                        <ui:FASettingsExpander.Footer>
+                          <Button Content="Copy path" Command="{Binding CopyCopyPathCommand}" />
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+                      <ui:FASettingsExpander Header="Connection URI" Description="Copies the connection string. For an encrypted database it contains the key: it is not shown and must not be shared.">
+                        <ui:FASettingsExpander.Footer>
+                          <Button Content="Copy connection URI" Command="{Binding CopyUriCommand}" />
+                        </ui:FASettingsExpander.Footer>
+                      </ui:FASettingsExpander>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+            </DataTemplate>
+          </ContentControl.DataTemplates>
+        </ContentControl>
+
         <!-- Build page -->
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" IsVisible="{Binding IsBuildPageSelected}">
           <StackPanel Spacing="4" Margin="24,12,24,24">

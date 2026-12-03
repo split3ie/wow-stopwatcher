@@ -362,6 +362,40 @@ public sealed class InvoicingService
         return EditDayResult.Saved;
     }
 
+    /// <summary>
+    /// Appends a new line of <paramref name="minutes"/> with <paramref name="note"/> taken from the positive drift of an edited day,
+    /// so its existing lines stay untouched. Unchanged when the time is not between 1 minute and the drift; the rest stays as drift.
+    /// </summary>
+    public EditDayResult AddDriftAsLine(string companyId, InvoicePeriod period, DateOnly date, int minutes, string note)
+    {
+        var company = Require(companyId);
+        var invoice = _invoices.Get(companyId, period);
+        if (invoice?.Status.IsFrozen() == true)
+        {
+            return EditDayResult.InvoiceSent;
+        }
+
+        var day = DaysFor(company, period, invoice).FirstOrDefault(d => d.Date == date);
+        if (invoice is null || day is null || !day.Edited || day.DriftMinutes <= 0 || minutes <= 0 || minutes > day.DriftMinutes)
+        {
+            return EditDayResult.Unchanged;
+        }
+
+        var sources = LiveDays(company, period).FirstOrDefault(d => d.Date == date)?.Lines
+            .SelectMany(l => l.Sources)
+            .DistinctBy(s => s.StopwatchId)
+            .ToList();
+        if (sources is null || sources.Count == 0)
+        {
+            return EditDayResult.Unchanged;
+        }
+
+        var lines = day.Lines.ToList();
+        lines.Add(new InvoiceLine(date, minutes, note, sources));
+        _invoices.ReplaceDay(invoice.Id, new StoredInvoiceDay(date, true, lines));
+        return EditDayResult.Saved;
+    }
+
     /// <summary>Resolves every placeholder of the company for the invoice of <paramref name="period"/> (frozen values when sent).</summary>
     public IReadOnlyDictionary<string, PlaceholderResult> ResolvePlaceholders(string companyId, InvoicePeriod period)
     {

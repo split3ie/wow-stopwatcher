@@ -282,7 +282,7 @@
     </Border>
 
     <!-- Inline form: split or adjust -->
-    <Border IsVisible="{Binding IsFormOpen}"
+    <Border x:Name="FormBorder" IsVisible="{Binding IsFormOpen}"
             Padding="14,12"
             Background="{DynamicResource AccentSoftBrush}"
             BorderBrush="{DynamicResource LineBrush}"
@@ -312,8 +312,8 @@
           <Button Classes="primary apply" IsEnabled="{Binding !FormInvalid}"
                   Command="{Binding ApplyFormCommand}" Content="{Binding ApplyText}" />
         </StackPanel>
-        <StackPanel Grid.Row="1" Grid.ColumnSpan="6" Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsAddForm}">
-          <ComboBox Width="200"
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="6" Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasNoteField}">
+          <ComboBox Width="200" IsVisible="{Binding IsAddForm}"
                     ItemsSource="{Binding FormDays}"
                     SelectedIndex="{Binding FormDayIndex}"
                     AutomationProperties.Name="{loc:T invoicing.details.add.day}" />
@@ -350,8 +350,8 @@
                         BorderBrush="{DynamicResource LineSoftBrush}"
                         BorderThickness="0,1,0,0"
                         Padding="16,10">
-                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
-                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+                    <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                       <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Text="{Binding Label}" />
                       <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" Classes="mono muted" FontSize="12" Text="{Binding SumText}" />
                       <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" Classes="mono muted" FontSize="12"
@@ -363,15 +363,20 @@
                         <TextBlock Text="{Binding RunningText}" />
                       </Border>
                     </WrapPanel>
-                    <TextBlock Grid.Column="1" VerticalAlignment="Center" TextAlignment="Right" TextWrapping="Wrap"
+                    <TextBlock Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" TextAlignment="Right" TextWrapping="NoWrap"
                                FontSize="12" Foreground="{DynamicResource ReachedAccentBrush}"
                                IsVisible="{Binding HasDrift}" Text="{Binding DriftText}" />
-                    <Panel Grid.Column="2" VerticalAlignment="Center" IsVisible="{Binding HasDrift}">
-                      <Button Classes="outline small" IsVisible="{Binding CanApplyDrift}"
-                              Command="{Binding ApplyDriftCommand}" Content="{loc:T invoicing.details.addToLast}" />
-                    </Panel>
-                    <Button Grid.Column="3" Classes="outline small" VerticalAlignment="Center" IsVisible="{Binding CanReset}"
-                            Command="{Binding ResetCommand}" Content="{loc:T invoicing.details.resetToTracked}" />
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8"
+                                HorizontalAlignment="Right" Margin="0,8,0,0" IsVisible="{Binding HasActions}">
+                      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasDrift}">
+                        <Button Classes="outline small" IsVisible="{Binding CanApplyDrift}"
+                                Command="{Binding ApplyDriftCommand}" Content="{loc:T invoicing.details.addToLast}" />
+                        <Button Classes="outline small" IsVisible="{Binding CanAddDriftAsLine}"
+                                Command="{Binding AddDriftAsLineCommand}" Content="{loc:T invoicing.details.addAsNewRow}" />
+                      </StackPanel>
+                      <Button Classes="outline small" IsVisible="{Binding CanReset}"
+                              Command="{Binding ResetCommand}" Content="{loc:T invoicing.details.resetToTracked}" />
+                    </StackPanel>
                   </Grid>
                 </Border>
 

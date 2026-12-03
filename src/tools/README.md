@@ -50,6 +50,23 @@ card text says all, none or some enabled), followed by one card per feature with
 with the status of the last build), the output folder (Browse...), the version (with inline validation), the command line and the log (monospace, scrolls to the end,
 "Copy log"). The bottom bar is on every page: the problems list, the build status, Cancel and Build.
 
+The **Database** page (pinned above Build) opens a WowStopwatcher database (the path starts as the app's current one) and changes its schema version.
+The tool references `WowStopwatcher.Data` for this (`DatabaseMaintenance`, `SchemaMigrations`, the key store).
+
+- Open reads the file read-only. An encrypted database is unlocked with the key store; if the key is not there, the page asks for the recovery code.
+  The info card shows the path, encryption, schema version (and the newest version the app supports) and the database id.
+- Change version: pick a version from 1 to the latest; the button says "Upgrade to vN" or "Downgrade to vN".
+  **Upgrade** changes the opened database in place and refuses while a `WowStopwatcher` process is running; a verified backup is written first to
+  `backups/<name>-v<old>.db` next to the database (shown with a Copy path button).
+  **Downgrade never changes the opened database**: it writes a new database at the "Save as" path (default `<name>_vN.db` in the same folder, N = target version;
+  Browse... picks another) and refuses to overwrite an existing file. Downgrades are lossy (data added by newer versions is not in the copy, for example paid
+  invoices become sent) and ask for confirmation. An encrypted database gives an encrypted copy with the same key, and its key file is copied next to it, so the
+  key store and recovery code open it too. "Open it" opens the new file in the page.
+- VS Code: "Open in VS Code" makes a decrypted **read-only snapshot** in a private folder under the temp folder and opens it with `code`
+  (on Windows through `cmd /c code`). Edits to the copy are not written back. "Refresh copy" recreates it. The copy is deleted on Close, when another database is opened,
+  after a version change and when the tool exits (only files the tool created).
+- "Copy connection URI" copies a connection string to the clipboard. For an encrypted database it contains the key, so it is never shown on screen: treat it as a secret.
+
 Feature groups and dependencies: some features depend on others (Goal notifications need Goals; Invoices PIN needs Invoicing and Encryption; Autostart and
 Update check need Settings): when the requirement is off, the dependent one is off, its card is disabled and shows "Requires X",
 and its previous choice returns when the requirement is on again. Both off and disabled features are passed as `=false`.

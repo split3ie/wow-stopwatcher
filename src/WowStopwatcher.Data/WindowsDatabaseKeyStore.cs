@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using WowStopwatcher.Core.Security;
 
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>
 /// Keys protected with DPAPI (current user scope), one <c>&lt;id&gt;.key</c> file per database in a folder under LocalApplicationData.

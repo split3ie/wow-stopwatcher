@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using WowStopwatcher.Core.Security;
 
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>
 /// Keys in the Secret Service (GNOME Keyring, KWallet) through the <c>secret-tool</c> command. The secret goes through stdin, never an argument.

@@ -17,4 +17,7 @@ public enum InvoiceDetailsFormKind
 
     /// <summary>Merge selected lines of neighbouring days into one line on a chosen day.</summary>
     MergeDays,
+
+    /// <summary>Add part of a day's untracked drift as a new line, with a note.</summary>
+    AddDrift,
 }

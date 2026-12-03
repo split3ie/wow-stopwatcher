@@ -36,7 +36,8 @@ public sealed partial class MainViewModel : ObservableObject
                     .Select(f => new FeatureOptionViewModel(f, _selection, RefreshFeatures))),
                 RefreshFeatures)));
         BuildPage = new BuildPageViewModel(this);
-        FooterPages = [BuildPage];
+        DatabasePage = new DatabasePageViewModel();
+        FooterPages = [DatabasePage, BuildPage];
         _selectedPage = Groups.FirstOrDefault() ?? (NavPageViewModel)BuildPage;
         var hostRid = HostRid();
         Targets = new ObservableCollection<TargetOptionViewModel>(
@@ -81,17 +82,21 @@ public sealed partial class MainViewModel : ObservableObject
 
     public BuildPageViewModel BuildPage { get; }
 
+    public DatabasePageViewModel DatabasePage { get; }
+
     /// <summary>Items pinned to the bottom of the navigation pane.</summary>
     public ObservableCollection<NavPageViewModel> FooterPages { get; }
 
     /// <summary>The page shown in the content area: a feature group or the build page.</summary>
-    [NotifyPropertyChangedFor(nameof(SelectedGroup), nameof(IsBuildPageSelected))]
+    [NotifyPropertyChangedFor(nameof(SelectedGroup), nameof(IsBuildPageSelected), nameof(IsDatabasePageSelected))]
     [ObservableProperty]
     private NavPageViewModel? _selectedPage;
 
     public FeatureGroupViewModel? SelectedGroup => SelectedPage as FeatureGroupViewModel;
 
     public bool IsBuildPageSelected => SelectedPage is BuildPageViewModel;
+
+    public bool IsDatabasePageSelected => SelectedPage is DatabasePageViewModel;
 
     /// <summary>Status line shown in the bottom bar while building.</summary>
     [NotifyPropertyChangedFor(nameof(HasStatus))]

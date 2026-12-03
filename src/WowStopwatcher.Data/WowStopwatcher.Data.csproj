@@ -6,4 +6,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.14" />
     <PackageReference Include="SQLite3MC.PCLRaw.bundle" Version="2.6.1" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WowStopwatcher.Data.Tests" />
+  </ItemGroup>
 </Project>

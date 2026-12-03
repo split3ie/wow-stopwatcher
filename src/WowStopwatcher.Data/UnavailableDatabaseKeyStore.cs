@@ -1,6 +1,6 @@
 using WowStopwatcher.Core.Security;
 
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>Used on systems without a supported secret store.</summary>
 public sealed class UnavailableDatabaseKeyStore : IDatabaseKeyStore
