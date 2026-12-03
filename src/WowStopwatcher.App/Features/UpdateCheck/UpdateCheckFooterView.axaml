@@ -84,6 +84,7 @@
       </StackPanel>
     </Button>
     <Button Classes="secondary checkUpdates"
+            IsVisible="{Binding !IsInstalling}"
             Command="{Binding CheckUpdatesCommand}">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <c:Icon Classes="spin"
