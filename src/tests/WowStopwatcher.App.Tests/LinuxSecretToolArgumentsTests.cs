@@ -1,4 +1,5 @@
 using WowStopwatcher.App.Shell;
+using WowStopwatcher.Data;
 
 namespace WowStopwatcher.App.Tests;
 

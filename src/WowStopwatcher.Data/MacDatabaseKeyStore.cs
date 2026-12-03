@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using WowStopwatcher.Core.Security;
 
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>
 /// Keys as Keychain generic passwords (service <see cref="Service"/>, account = database id), through Security.framework.

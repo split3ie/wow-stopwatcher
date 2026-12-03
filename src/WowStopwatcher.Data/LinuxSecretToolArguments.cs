@@ -1,4 +1,4 @@
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>The <c>secret-tool</c> (libsecret-tools) argument lists used by <see cref="LinuxDatabaseKeyStore"/>.</summary>
 public static class LinuxSecretToolArguments

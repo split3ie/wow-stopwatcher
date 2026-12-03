@@ -2,6 +2,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Microsoft.Extensions.DependencyInjection;
 using WowStopwatcher.App.Navigation;
 using WowStopwatcher.App.Shell;
+using WowStopwatcher.Data;
 using WowStopwatcher.App.ViewModels;
 
 namespace WowStopwatcher.App.Composition;

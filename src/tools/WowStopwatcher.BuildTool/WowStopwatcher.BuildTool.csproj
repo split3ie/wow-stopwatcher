@@ -23,6 +23,9 @@
     <AvaloniaResource Include="Assets/app.ico" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\WowStopwatcher.Data\WowStopwatcher.Data.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.1.5" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
     <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />

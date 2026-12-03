@@ -149,6 +149,7 @@ The build must finish with no errors and no new warnings. Run the tests after an
 
 `tools/WowStopwatcher.BuildTool.exe` is a GUI the owner uses to pick features (grouped like `Features.props`) and publish the app for
 win-x64, linux-x64, osx-arm64 and osx-x64. Source: `src/tools/WowStopwatcher.BuildTool/` (not in the solution); details in `src/tools/README.md`.
+The tool also has a Database page to open a database and change its schema version; the key store and schema steps it uses live in Data (`SchemaMigrations`, `DatabaseMaintenance`).
 
 **The tool must always match the app.** After any change that adds, removes or renames a feature flag, changes a flag's group or
 dependencies (`Features.props`), or changes the tool itself:

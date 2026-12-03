@@ -1,6 +1,6 @@
 using WowStopwatcher.Core.Security;
 
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>Keeps the database encryption key of each database in the OS secret store.</summary>
 public interface IDatabaseKeyStore

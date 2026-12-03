@@ -1,4 +1,4 @@
-namespace WowStopwatcher.App.Shell;
+namespace WowStopwatcher.Data;
 
 /// <summary>Picks the secret store of the running operating system.</summary>
 public static class DatabaseKeyStoreFactory

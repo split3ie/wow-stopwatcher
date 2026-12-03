@@ -4,6 +4,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using FluentAvalonia.UI.Controls;
 using FluentAvalonia.UI.Windowing;
 using WowStopwatcher.BuildTool.ViewModels;
 
@@ -38,6 +39,11 @@ public partial class MainWindow : FAAppWindow
         base.OnDataContextChanged(e);
         if (DataContext is MainViewModel vm)
         {
+            var db = vm.DatabasePage;
+            db.CopyToClipboard = text => Clipboard is null ? Task.CompletedTask : Clipboard.SetTextAsync(text);
+            db.PickFile = PickDatabaseFileAsync;
+            db.PickSaveFile = PickSaveDatabaseFileAsync;
+            db.Confirm = ConfirmAsync;
             vm.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(MainViewModel.Log))
@@ -46,6 +52,51 @@ public partial class MainWindow : FAAppWindow
                 }
             };
         }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        if (DataContext is MainViewModel vm)
+        {
+            vm.DatabasePage.Dispose();
+        }
+    }
+
+    private async Task<string?> PickDatabaseFileAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Database file",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Database") { Patterns = ["*.db"] }, FilePickerFileTypes.All],
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    private async Task<string?> PickSaveDatabaseFileAsync(string suggestedName)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save the downgraded copy",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "db",
+            FileTypeChoices = [new FilePickerFileType("Database") { Patterns = ["*.db"] }],
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string text, string confirmText)
+    {
+        var dialog = new FAContentDialog
+        {
+            Title = title,
+            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 },
+            PrimaryButtonText = confirmText,
+            CloseButtonText = "Cancel",
+            DefaultButton = FAContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync(this) == FAContentDialogResult.Primary;
     }
 
     /// <summary>Uses a solid theme background when Mica is not available (for example outside Windows 11).</summary>
