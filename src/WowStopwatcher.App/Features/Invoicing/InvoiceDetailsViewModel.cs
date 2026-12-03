@@ -331,8 +331,15 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
     private bool _canDelete;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFormOpen), nameof(IsSplitForm), nameof(IsAddForm), nameof(IsMergeDaysForm), nameof(IsTimeForm))]
+    [NotifyPropertyChangedFor(nameof(IsFormOpen), nameof(IsSplitForm), nameof(IsAddForm), nameof(IsAddDriftForm), nameof(HasNoteField), nameof(IsMergeDaysForm), nameof(IsTimeForm))]
     private InvoiceDetailsFormKind _formKind;
+
+    private DateOnly _driftDate;
+
+    public bool IsAddDriftForm => FormKind == InvoiceDetailsFormKind.AddDrift;
+
+    /// <summary>True when the open form has a note field (adding a custom line or a drift line).</summary>
+    public bool HasNoteField => IsAddForm || IsAddDriftForm;
 
     public bool IsFormOpen => FormKind != InvoiceDetailsFormKind.None;
 
@@ -520,6 +527,15 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             return;
         }
 
+        if (FormKind == InvoiceDetailsFormKind.AddDrift)
+        {
+            _saver.Flush();
+            Report(_service.AddDriftAsLine(_companyId, _period, _driftDate, minutes, FormNote));
+            ClearSelection();
+            Reload(rebuild: true);
+            return;
+        }
+
         if (FormKind == InvoiceDetailsFormKind.Add)
         {
             var date = _period.FirstDay.AddDays(FormDayIndex);
@@ -593,6 +609,20 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
         Report(_service.ApplyDrift(_companyId, _period, day.Date));
         ClearSelection();
         Reload(rebuild: true);
+    }
+
+    internal void AddDriftAsLine(InvoiceDetailsDayViewModel day)
+    {
+        if (!IsEditable)
+        {
+            return;
+        }
+
+        _driftDate = day.Date;
+        FormKind = InvoiceDetailsFormKind.AddDrift;
+        FormNote = string.Empty;
+        FormInput = InvoiceTimeText.FormatShort(day.DriftMinutes);
+        RefreshForm();
     }
 
     internal void ResetDay(InvoiceDetailsDayViewModel day)
@@ -674,7 +704,7 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
             return;
         }
 
-        if (FormKind != InvoiceDetailsFormKind.Add)
+        if (FormKind != InvoiceDetailsFormKind.Add && FormKind != InvoiceDetailsFormKind.AddDrift)
         {
             FormKind = InvoiceDetailsFormKind.None;
         }
@@ -731,6 +761,21 @@ public sealed partial class InvoiceDetailsViewModel : ObservableObject, IDisposa
 
     private void RefreshForm()
     {
+        if (FormKind == InvoiceDetailsFormKind.AddDrift)
+        {
+            var day = Days.FirstOrDefault(d => d.Date == _driftDate);
+            var drift = day?.DriftMinutes ?? 0;
+            var parsedDrift = InvoiceTimeText.TryParse(FormInput, out var addedDrift);
+            FormInvalid = !parsedDrift || addedDrift <= 0 || addedDrift > drift;
+            FormTitle = Loc.T("invoicing.details.addDrift.title", ("day", day?.Label ?? string.Empty));
+            FormLabel = Loc.T("invoicing.details.add.label");
+            ApplyText = Loc.T("invoicing.details.addDrift.apply");
+            FormRest = FormInvalid
+                ? Loc.T("invoicing.details.addDrift.invalid", ("time", InvoiceTimeText.Format(drift)))
+                : Loc.T("invoicing.details.addDrift.rest", ("time", InvoiceTimeText.Format(drift - addedDrift)));
+            return;
+        }
+
         if (FormKind == InvoiceDetailsFormKind.Add)
         {
             FormInvalid = !InvoiceTimeText.TryParse(FormInput, out var added) || added <= 0

@@ -27,6 +27,9 @@ public sealed partial class InvoiceDetailsDayViewModel : ObservableObject
     /// <summary>Minutes tracked that day; shown in the adjust form.</summary>
     public int TrackedMinutes { get; private set; }
 
+    /// <summary>Tracked minutes not covered by the day's lines (negative when the lines exceed them).</summary>
+    public int DriftMinutes { get; private set; }
+
     [ObservableProperty]
     private string _sumText = string.Empty;
 
@@ -49,7 +52,14 @@ public sealed partial class InvoiceDetailsDayViewModel : ObservableObject
     private bool _canApplyDrift;
 
     [ObservableProperty]
+    private bool _canAddDriftAsLine;
+
+    [ObservableProperty]
     private bool _canReset;
+
+    /// <summary>True when the actions row has at least one visible button.</summary>
+    [ObservableProperty]
+    private bool _hasActions;
 
     /// <summary>"20:00 → 20:00"; empty for a plain calendar day.</summary>
     [ObservableProperty]
@@ -69,6 +79,7 @@ public sealed partial class InvoiceDetailsDayViewModel : ObservableObject
                 ("from", DayStartText.Format(range.StartMinutes)),
                 ("to", DayStartText.Format(range.EndMinutes)));
         TrackedMinutes = day.TrackedMinutes;
+        DriftMinutes = day.DriftMinutes;
         SumText = InvoicingFormat.Duration(day.InvoicedMinutes);
         IsEdited = day.Edited;
         IsRunning = day.HasRunningSession;
@@ -78,8 +89,13 @@ public sealed partial class InvoiceDetailsDayViewModel : ObservableObject
             "invoicing.details.drift",
             ("delta", (day.DriftMinutes > 0 ? "+" : "−") + InvoicingFormat.Duration(Math.Abs(day.DriftMinutes))));
         CanApplyDrift = isEditable;
+        CanAddDriftAsLine = isEditable && day.DriftMinutes > 0;
         CanReset = isEditable && day.Edited;
+        HasActions = (HasDrift && (CanApplyDrift || CanAddDriftAsLine)) || CanReset;
     }
+
+    [RelayCommand]
+    private void AddDriftAsLine() => _owner.AddDriftAsLine(this);
 
     [RelayCommand]
     private void ApplyDrift() => _owner.ApplyDrift(this);
